@@ -714,6 +714,9 @@
   /* One perspective: the PM. Relaying the scenario's report keeps its author; anything typed is the PM's. */
   function reporterFor(){return 'pm';}   // the user is always the PM; teammates' news is relayed in the PM's words
   function switchRole(role){reporterRole=role;try{localStorage.setItem('pb-reporter-role',role);}catch(err){}}
+  /* Used by the tutorial: start from the seed board without the confirm prompt (the tutorial asks first). */
+  window.PlanBeeApp.hasHistory=function(){return !!run||runHistory.length>0;};
+  window.PlanBeeApp.reset=function(){return new Promise(function(done){automatic=false;whenIdle(function(){return act(async function(){await api('/reset',{});run=null;preview=null;refs=[];setDraft('');await refresh(true);}).then(done);});});};
   document.getElementById('reset').onclick=function(){if(!window.confirm(t('현재 시나리오를 처음 상태로 되돌릴까요?','Reset the current scenario to its initial state?')))return;automatic=false;whenIdle(function(){return act(async function(){await api('/reset',{});run=null;preview=null;refs=[];setDraft('');await refresh(true);});});};
   feed.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||busy||!run)return;if(b.dataset.select||b.dataset.rule||b.dataset.pmAction||b.dataset.confirm)b.classList.add('loading');
     if(b.dataset.switchRole){act(function(){return switchRole(b.dataset.switchRole);});return;}
