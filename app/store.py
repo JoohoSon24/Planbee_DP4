@@ -42,6 +42,26 @@ def demo_catalog(include_archived=False):
     return out
 
 
+PROJECT_GROUPS = (('scenarios', 'current'), ('test_set', 'test'), ('archived', 'archived'))
+
+
+def projects() -> list[dict]:
+    """Every scenario a user can enter, one milestone each, grouped as in seed/catalog.yaml."""
+    config = yaml.safe_load((SEED / 'catalog.yaml').read_text(encoding='utf-8'))
+    out = []
+    for key, group in PROJECT_GROUPS:
+        for demo in config.get(key) or []:
+            data = yaml.safe_load((SEED / demo / 'team.yaml').read_text(encoding='utf-8'))
+            info = data.get('meta', {})
+            out.append(dict(id=demo, group=group, title=info.get('title', demo), summary=info.get('summary', ''),
+                            deadline=info.get('deadline_label') or '', sprint_goal=info.get('sprint_goal') or '',
+                            people=[dict(id=p['id'], name=p['name'], role=p['role']) for p in data['people']],
+                            tasks=len([t for t in data['tasks'] if t.get('kind') not in ('milestone', 'done')]),
+                            free_input=bool(info.get('free_input')), templates=bool(info.get('templates')),
+                            english=(SEED / demo / 'en.yaml').exists(), current=demo == DEMO))
+    return out
+
+
 def use_demo(name: str) -> None:
     """다른 데모로 바꾼다. 바꾼 뒤 reset() 을 불러야 그 데모의 데이터로 채워진다."""
     global DEMO

@@ -3,7 +3,8 @@
   'use strict';
   var V=window.PlanBeeView, E=V.esc, state=null, run=null, runtime={}, busy=false, automatic=false, preview=null, refs=[], booted=false;
   var datedDraft=null;
-  var viewerRole='pm';   // the PM is the only real user; teammates are represented by their cards
+  // Who is looking: 'pm' or 'person:<id>'. Chosen on entry (members.js); members edit their own delegation card.
+  var viewerRole='pm';try{var savedRole=sessionStorage.getItem('pb-role');if(savedRole==='pm'||/^person:.+/.test(savedRole||''))viewerRole=savedRole;}catch(err){}
   var reporterRole='pm';try{reporterRole=localStorage.getItem('pb-reporter-role')||'pm';}catch(err){}
   var runHistory=[];
   var feed=document.getElementById('feed'), input=document.getElementById('change-input'), top=document.querySelector('.top');
@@ -193,7 +194,8 @@
     var sendBtn=document.querySelector('#form button');sendBtn.disabled=busy||!booted||!!sendBlock;sendBtn.title=sendBlock;
     help.textContent=sendBlock||helpText();help.classList.toggle('blocked',!!sendBlock);
     document.getElementById('reset').disabled=busy||!booted;
-    feed.querySelectorAll('button').forEach(function(b){b.disabled=busy||!!(b.dataset.requiredRole&&viewerRole!==b.dataset.requiredRole);});
+    // The final decision is the PM's: members see the plans but cannot choose, reject or close.
+    feed.querySelectorAll('button').forEach(function(b){b.disabled=busy||!!(b.dataset.requiredRole&&viewerRole!==b.dataset.requiredRole)||(viewerRole!=='pm'&&(b.dataset.select!==undefined||!!b.dataset.pmAction||b.hasAttribute('data-close-run')));});
   }
 
   /* ---------- data + drawing ---------- */
@@ -211,7 +213,8 @@
   }
   function draw(){
     chrome();
-    state.viewer_role='pm';
+    if(viewerRole!=='pm'&&!state.people.some(function(p){return viewerRole==='person:'+p.id;}))viewerRole='pm';
+    state.viewer_role=viewerRole;
     (document.querySelector('.sprint')||{}).textContent=scenarioTitle(state.demo.title)+' · '+(lang()==='en'?'day '+fmt(state.now):state.now_label);
     var dm=state&&state.demo&&state.demo.llm_mode,sm=runtime.llm_mode||'';var bd=document.querySelector('.badge');
     bd.textContent=dm==='mock'?'MOCK':dm==='live'&&sm!=='live'?t('LIVE 필요','LIVE NEEDED'):sm.toUpperCase();bd.classList.toggle('warn',dm==='live'&&sm!=='live');
@@ -222,7 +225,7 @@
     var example=state.demo.issue_example;input.placeholder=example?(example.length>110?example.slice(0,110)+'…':example):defaultPlaceholder();paintExampleHint();
     paintRefs();
     window.PlanBeeFocus=run&&run.task&&run.status!=='done'?[run.task]:[];
-    V.render(state,preview&&preview.board,!!preview);paint();status();syncHeight();
+    V.render(state,preview&&preview.board,!!preview);paint();status();syncHeight();document.dispatchEvent(new CustomEvent('pb-drawn'));
   }
 
   function paintSugg(){
@@ -712,9 +715,15 @@
   function syncHeight(){var app=document.querySelector('.app');app.style.height=window.innerWidth>900?'calc(100dvh - '+Math.ceil(app.getBoundingClientRect().top+window.scrollY)+'px)':'auto';}
   window.addEventListener('resize',syncHeight);
   /* One perspective: the PM. Relaying the scenario's report keeps its author; anything typed is the PM's. */
-  function reporterFor(){return 'pm';}   // the user is always the PM; teammates' news is relayed in the PM's words
+  function reporterFor(){return viewerRole;}   // a member reports their own news; the PM relays others'
   function switchRole(role){reporterRole=role;try{localStorage.setItem('pb-reporter-role',role);}catch(err){}}
   /* Used by the tutorial: start from the seed board without the confirm prompt (the tutorial asks first). */
+  /* Used by members.js: role, current state, project switching. */
+  window.PlanBeeApp.getRole=function(){return viewerRole;};
+  window.PlanBeeApp.setRole=function(role){viewerRole=role==='pm'||/^person:.+/.test(role||'')?role:'pm';try{sessionStorage.setItem('pb-role',viewerRole);}catch(err){}refs=[];if(state)draw();};
+  window.PlanBeeApp.getState=function(){return state;};
+  window.PlanBeeApp.refreshState=function(){return refresh(false);};
+  window.PlanBeeApp.selectProject=function(id,force){return new Promise(function(done,fail){automatic=false;++refreshSeq;whenIdle(function(){return act(async function(){await api('/demo/select',{demo:id,force:!!force});run=null;preview=null;refs=[];setDraft('');await refresh(true);}).then(done,fail);});});};
   window.PlanBeeApp.hasHistory=function(){return !!run||runHistory.length>0;};
   window.PlanBeeApp.reset=function(){return new Promise(function(done){automatic=false;whenIdle(function(){return act(async function(){await api('/reset',{});run=null;preview=null;refs=[];setDraft('');await refresh(true);}).then(done);});});};
   document.getElementById('reset').onclick=function(){if(!window.confirm(t('현재 시나리오를 처음 상태로 되돌릴까요?','Reset the current scenario to its initial state?')))return;automatic=false;whenIdle(function(){return act(async function(){await api('/reset',{});run=null;preview=null;refs=[];setDraft('');await refresh(true);});});};

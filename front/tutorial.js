@@ -222,6 +222,8 @@
   replayButton();
   var forced=new URLSearchParams(location.search).get('tutorial')==='1',asked=false;
   try{asked=sessionStorage.getItem('pb-tutorial-asked')==='1';}catch(err){}
-  if(forced||!asked)afterLanguageGate(ask);
+  // Ask after the entry flow (members.js: project + role). The tutorial is the PM's free-input walkthrough,
+  // so it is offered only to the PM in a project with sentence templates.
+  document.addEventListener('pb-entry-done',function(e){var d=e.detail||{};if((forced||!asked)&&d.role==='pm'&&d.templates&&!document.querySelector('.tut-choice')){asked=true;ask();}});
   window.PlanBeeTutorial={start:function(){freshStart(true);},end:end};
 })();

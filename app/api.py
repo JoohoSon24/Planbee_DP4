@@ -216,9 +216,10 @@ def get_cards(db=Depends(get_db)):
 
 
 @app.put("/people/{pid}/card", summary="위임 카드 고치기. 보낸 칸만 바뀜")
-def put_card(pid: str, body: CardIn, db=Depends(get_db)):
+def put_card(pid: str, body: CardIn, request: Request, db=Depends(get_db)):
     if pid not in store.board(db).people:
         raise HTTPException(404, "없는 사람")
+    viewer.owner(request, pid, allow_pm=False)   # each member sets their own card
     c = store.card(db, pid)
     if body.auto_days is not None:
         if not 0 <= body.auto_days <= 5:
@@ -259,10 +260,11 @@ class InterpretIn(BaseModel):
         return value
 
 @app.post("/people/{pid}/card/interpret", summary="자연어 위임 카드의 해석 초안 (권한·일정에는 아직 미적용)")
-def interpret_card(pid: str, body: InterpretIn, db=Depends(get_db)):
+def interpret_card(pid: str, body: InterpretIn, request: Request, db=Depends(get_db)):
     b=store.board(db)
     if pid not in b.people:
         raise HTTPException(404,"없는 사람")
+    viewer.owner(request, pid, allow_pm=False)
     from .llm import get_llm
     result=get_llm().interpret_card(b.people[pid],body.note,body.week_start.isoformat(),store.card(db,pid).model)
     return {"draft":result.model_dump(),"applied":False,"review_required":True}
@@ -574,6 +576,12 @@ def post_day_next(body: DayIn | None = None, db=Depends(get_db)):
 @app.get("/demos", summary="고를 수 있는 데모와 지금 데모")
 def get_demos():
     return {"current": store.DEMO, "all": store.service_demos(), "catalog": store.demo_catalog()}
+
+
+@app.get("/projects", summary="들어갈 수 있는 프로젝트(시나리오 = 마일스톤 하나)와 진행 중인 협상")
+def get_projects(db=Depends(get_db)):
+    active = db.scalars(select(Run).where(Run.status.in_(["running", "waiting_confirm", "waiting_pm", "awaiting_pm_selection"]))).first()
+    return {"current": store.DEMO, "projects": store.projects(), "active_run": active.id if active else None}
 
 
 @app.get("/demos/{demo}/scenario", response_class=PlainTextResponse, summary="데모의 초기 보드·위임카드·Task 상세 설명")

@@ -106,7 +106,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(headless=not a.headed)
     ctx = browser.new_context(viewport=dict(width=1440, height=900),
                               http_credentials=dict(username=a.user, password=a.password) if a.password else None)
-    ctx.add_init_script(f"try{{localStorage.setItem('pb-lang','{a.lang}');sessionStorage.setItem('pb-lang-chosen','{a.lang}');sessionStorage.setItem('pb-tutorial-asked','1');localStorage.removeItem('pb-example-m4_g4_free')}}catch(e){{}}")
+    ctx.add_init_script(f"try{{localStorage.setItem('pb-lang','{a.lang}');sessionStorage.setItem('pb-lang-chosen','{a.lang}');sessionStorage.setItem('pb-tutorial-asked','1');sessionStorage.setItem('pb-entry','1');sessionStorage.setItem('pb-role','pm');localStorage.removeItem('pb-example-m4_g4_free')}}catch(e){{}}")
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)[:200]))
     page.on('console', lambda m: errors.append('console: ' + m.text[:200]) if m.type == 'error' and '/llm/usage' not in m.text else None)
