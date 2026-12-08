@@ -18,6 +18,16 @@ meta:
   summary: A1 최종본이 수요일 오후로 밀림. A1→G2→Q2→G3 사슬을 어떻게 지킬지.
   engine_support: A1을 러프·최종으로 나누고 G2를 임시 연결·최종 반영으로 재설계하는 계획, A2 시간 이동을 탐색합니다. G2 최종 반영은 A1 최종본을 목요일 오전 시작 전에 받는다는 원문 조건만
     사용합니다.
+  free_input: true
+  composer: questions
+  templates:
+  - tag: 질문
+    text: '[업무] 작업은 언제 끝나요?'
+  - tag: 빈 사람
+    text: '[요일 오전/오후]에 비어 있는 사람이 누구예요?'
+  examples:
+  - Q2 통합 QA 작업은 언제 끝나요?
+  - 목요일 오후에 비어 있는 사람이 누구예요?
 people:
 - id: mia
   name: Mia

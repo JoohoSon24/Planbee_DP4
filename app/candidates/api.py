@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from . import engine, evaluation
 from ..models import Run, CandidateEvaluation, Confirmation
-from .. import store, workflow, viewer
+from .. import store, workflow, viewer, session_log
 
 class StartIn(BaseModel):
     task_id: str | None = None
@@ -28,6 +28,12 @@ class PMIn(BaseModel):
     candidate_id: str | None = None
     plan_hash: str | None = None
     reason: str = Field(default='',max_length=4000)
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    language: str = 'ko'
+
 
 class RuleIn(BaseModel):
     rule_id: str = Field(min_length=1,max_length=40)
@@ -70,6 +76,7 @@ def install(app,get_db,busy):
 
     @router.post('/candidate-runs')
     def start(body:StartIn,request:Request,db=Depends(get_db)):
+        received=session_log.stamp()   # the report's clock starts when it arrives, not after its first model calls
         board=store.board(db);reporter=viewer.role(request)
         if reporter and reporter!='pm' and reporter[7:] not in board.people:raise HTTPException(403,'없는 사용자 역할')
         if body.task_id:
@@ -79,14 +86,19 @@ def install(app,get_db,busy):
         # Reporting a public team issue is distinct from consenting to a change.
         # The inferred owner and all affected people still decide by their own cards.
         busy(db);store.snap(db);before=store.latest_snapshot_id(db)
+        event=None
         if body.timeline_event_id:
             from ..timeline import apply_report
             event=attempt(lambda:apply_report(db,body.timeline_event_id,body.issue))
             task_id=event['task']
+            # A teammate's own report: that teammate is the reporter, and its change is already on the board.
+            if (event.get('change') or event.get('post')) and event.get('owner') in board.people:reporter='person:'+event['owner']
         else:task_id=body.task_id
-        run=attempt(lambda:engine.start(db,task_id,body.issue,body.settings,reporter=reporter,language=body.language))
+        run=attempt(lambda:engine.start(db,task_id,body.issue,body.settings,reporter=reporter,language=body.language,
+                                        reported=(event or {}).get('applied')))
         if body.timeline_event_id:engine.patch(run,timeline_event=body.timeline_event_id)
         engine.patch(run,pre_report_snapshot=before)
+        session_log.track(run,'run_start',db=db,**received)
         return engine.response(run)
 
     @router.post('/runs/{rid}/revert-report')
@@ -105,6 +117,7 @@ def install(app,get_db,busy):
         engine.patch(run,termination='reverted',pm_acknowledged=True)
         engine.event(db,run,'pm','REVERT','이 보고 전의 보드로 되돌렸어요. 이 스레드의 계획은 적용되지 않아요.',
                      reason_en='Reverted the board to before this report. No plan from this thread is applied.')
+        session_log.track(run,'pm_revert',db=db)
         return engine.response(run)
 
     @router.post('/runs/{rid}/stop')
@@ -116,6 +129,7 @@ def install(app,get_db,busy):
             run.status='done';run.step='done'
             engine.patch(run,termination='pm_stopped',pm_acknowledged=True)
             engine.event(db,run,'pm','STOP','PM이 진행을 멈췄어요. 적용된 계획은 없어요.',reason_en='The PM stopped this run. No plan was applied.')
+            session_log.track(run,'pm_stop',db=db)
         return engine.response(run)
 
     @router.get('/candidate-runs')
@@ -123,12 +137,14 @@ def install(app,get_db,busy):
         return [engine.response(r) for r in db.scalars(select(Run).where(Run.kind=='candidate').order_by(Run.id.desc()))]
 
     @router.get('/runs/{rid}')
-    def get_run(rid:int,db=Depends(get_db)):return engine.response(find(db,rid))
+    def get_run(rid:int,db=Depends(get_db)):
+        run=find(db,rid);session_log.track(run,db=db);return engine.response(run)
 
     @router.post('/runs/{rid}/advance')
     def advance(rid:int,db=Depends(get_db)):
         run=find(db,rid)
-        return engine.response(attempt(lambda:engine.advance(db,run)))
+        run=attempt(lambda:engine.advance(db,run));session_log.track(run,db=db)
+        return engine.response(run)
 
     @router.post('/runs/{rid}/translations')
     def translate_run(rid:int,body:TranslationIn,db=Depends(get_db)):
@@ -169,7 +185,22 @@ def install(app,get_db,busy):
             candidate=next(c for c in run.ctx['candidates'] if c['id']==body.candidate_id)
             prior=run.ctx.get('pm_selection')
             if prior and prior['candidate_id']!=body.candidate_id:raise HTTPException(409,'다른 후보의 본인 확인이 진행 중')
+        session_log.log('server','pm_selection',run_id=run.id,action=body.action,candidate_id=body.candidate_id,reason=body.reason or None)
+        session_log.track(run,db=db)
         return engine.response(run)
+
+    @router.post('/ask')
+    def ask(body:AskIn,request:Request,db=Depends(get_db)):
+        # A question is not an issue: no run, no board change, so it is allowed while a negotiation waits.
+        viewer.pm(request)
+        received=session_log.stamp();b=store.board(db)
+        out=engine.answer_question(db,body.question,body.language,store.meta(db,'qa',[]) or [])
+        item=dict(id=len(store.meta(db,'qa',[]) or [])+1,question=body.question,answer=out['answer'],answer_en=out.get('answer_en'),
+                  kind=out['kind'],after_run=out['context_run'],day=b.now,at=received['received_at'])
+        store.set_meta(db,'qa',(store.meta(db,'qa',[]) or [])+[item]);db.commit()
+        session_log.log('server','ask',question=body.question,answer=out['answer'],input_kind=out['kind'],read_as=out.get('read_as'),
+                        error=out.get('error'),context_run=out['context_run'],**received)
+        return item
 
     @router.post('/runs/{rid}/rules')
     def grant_rule(rid:int,body:RuleIn,request:Request,db=Depends(get_db)):
@@ -177,7 +208,9 @@ def install(app,get_db,busy):
         viewer.pm(request)
         run=find(db,rid);store.snap(db)
         attempt(lambda:engine.grant_rule(db,run,body.rule_id,body.reason))
-        return engine.response(attempt(lambda:engine.advance(db,run)))
+        session_log.log('server','pm_rule',run_id=run.id,rule_id=body.rule_id)
+        run=attempt(lambda:engine.advance(db,run));session_log.track(run,db=db)
+        return engine.response(run)
 
     @router.post('/runs/{rid}/evaluations')
     def new_eval(rid:int,body:EvalIn,db=Depends(get_db)):
@@ -210,5 +243,6 @@ def install(app,get_db,busy):
         run.status='done';engine.patch(run,termination=run.ctx.get('termination') or 'pm_closed',pm_acknowledged=True)
         engine.event(db,run,'pm','CLOSE','현재 상황을 확인했습니다. 미합의 변경은 적용하지 않습니다.')
         if run.ctx.get('phase_after'):store.set_meta(db,'phase',run.ctx['phase_after'])
+        session_log.track(run,'pm_close',db=db)
         return engine.response(run)
     app.include_router(router)

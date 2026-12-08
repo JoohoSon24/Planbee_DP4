@@ -174,3 +174,15 @@ Q2에서 보스전을 스모크 없이 최종 회귀에서 처음 확인하는 �
 ④ 자유 입력 · 실제 LLM: ④ Free input · live model
 같은 팀·같은 보드에서 PM이 아무 변경이나 적어 보냅니다. LLM이 보고를 보드 변경으로 읽어 반영한 뒤 협상합니다.: Same team and board. The PM writes any change; the model
   reads it into a board change, then the team negotiates.
+'[업무] 작업을 더 빨리 끝낼 수 있나요?': Can [task] finish sooner?
+'[사람]과 [사람]의 일을 조율할 수 있나요?': Can [person] and [person] rebalance their work?
+'[요일 오전/오후]에 비어 있는 사람이 누구예요?': Who is free on [day AM/PM]?
+G2 보스전 연결 작업을 더 빨리 끝낼 수 있나요?: Can G2 Boss fight hookup finish sooner?
+Sam과 Ben의 일을 조율할 수 있나요?: Can Sam and Ben rebalance their work?
+Q2 통합 QA 작업은 언제 끝나요?: When does Q2 Integration QA finish?
+앞당기기: Sooner
+조율: Rebalance
+빈 사람: Who's free
+목요일 오후에 외부 일정이 생겨서 Q2 통합 QA를 못 해요. 금요일 오전부터는 할 수 있어요.: Something came up on Thursday afternoon, so I can’t do Q2 Integration QA then. I can from Friday morning.
+S2 서버 배포가 예상보다 반나절 더 걸려요.: S2 Server deploy will take half a day longer than planned.
+금요일 G3 데모 빌드에 반나절이 더 필요해요.: The G3 demo build on Friday needs half a day more.

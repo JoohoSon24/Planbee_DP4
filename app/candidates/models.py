@@ -128,10 +128,12 @@ class Slot(BaseModel):
 
 class ReportedChange(BaseModel):
     """Free-input scenario: what the PM's message means for the board, read by the model."""
-    kind: Literal['change', 'question', 'other'] = 'change'
+    kind: Literal['change', 'question', 'request', 'other'] = 'change'
     answer: str | None = None
     task_id: str | None = None
     person: str | None = None
+    request: Literal['faster', 'coordinate'] | None = None   # kind=request: what the PM asks the team to try
+    other_person: str | None = None                           # coordinate: the second person
     unavailable_slots: list[Slot] = Field(default_factory=list)
     available_again: Slot | None = None
     extra_days: FiniteFloat | None = Field(default=None, ge=-5, le=5)
@@ -144,9 +146,33 @@ class ReportedChange(BaseModel):
         # A question or chit-chat must not fail on leftover change fields.
         if isinstance(v, dict):
             v = dict(v)
+            # Free-text fields: the model sometimes sends null or a list of sentences (P2: a question failed as model_output_invalid).
+            for k in ('summary', 'answer', 'clarification'):
+                x = v.get(k)
+                if isinstance(x, list):
+                    v[k] = ' '.join(str(y) for y in x if y is not None)
+                elif x is not None and not isinstance(x, str):
+                    v[k] = str(x)
+            if v.get('summary') is None:
+                v['summary'] = ''
+            if v.get('kind') not in ('change', 'question', 'request', 'other'):
+                v['kind'] = 'question' if v.get('answer') else 'other'
             if v.get('kind') in ('question', 'other'):
-                for k in ('task_id', 'person', 'unavailable_slots', 'available_again', 'extra_days'):
+                for k in ('task_id', 'person', 'unavailable_slots', 'available_again', 'extra_days', 'request', 'other_person'):
                     v.pop(k, None)
+            if v.get('kind') == 'request':
+                for k in ('unavailable_slots', 'available_again', 'extra_days'):
+                    v.pop(k, None)
+                if v.get('request') not in ('faster', 'coordinate'):
+                    v['request'] = 'coordinate' if v.get('other_person') else 'faster'
+            else:
+                v.pop('request', None); v.pop('other_person', None)
+            x = v.get('other_person')
+            if isinstance(x, list):
+                x = next((y for y in x if isinstance(y, str)), None)
+            if isinstance(x, dict):
+                x = x.get('id') or x.get('name')
+            v['other_person'] = x if isinstance(x, str) else None
             if v.get('extra_days') in (0, 0.0):
                 v['extra_days'] = None
             again = v.get('available_again')
@@ -170,4 +196,31 @@ class ReportedChange(BaseModel):
                     x = None
                 if k in v:
                     v[k] = x
+        return v
+
+
+class RevisionRequest(BaseModel):
+    """The PM's 'request revision' read into conditions that code checks on every valid plan."""
+    avoid_people: list[str] = Field(default_factory=list)   # give no new work to these people
+    need_people: list[str] = Field(default_factory=list)    # these people must take some of the work
+    keep_tasks: list[str] = Field(default_factory=list)     # do not move or defer these tasks
+    no_defer: bool = False                                  # nothing goes to the next sprint
+    summary: str = ''
+    clarification: str | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def lenient(cls, v):
+        if isinstance(v, dict):
+            v = dict(v)
+            for k in ('avoid_people', 'need_people', 'keep_tasks'):
+                x = v.get(k)
+                if x is None: v[k] = []
+                elif isinstance(x, str): v[k] = [x]
+                elif isinstance(x, list): v[k] = [y.get('id') if isinstance(y, dict) else y for y in x if isinstance(y, (str, dict))]
+            for k in ('summary', 'clarification'):
+                x = v.get(k)
+                if isinstance(x, list): v[k] = ' '.join(map(str, x))
+            if v.get('summary') is None: v['summary'] = ''
+            if not isinstance(v.get('no_defer'), bool): v['no_defer'] = bool(v.get('no_defer'))
         return v

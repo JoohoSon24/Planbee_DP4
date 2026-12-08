@@ -17,6 +17,16 @@ meta:
   narr: Sam이 S2 서버 배포를 수요일 오후에는 진행할 수 없대요. 수요일 오전과 목요일 종일은 일할 수 있대요.
   summary: S2를 통째로 옮기면 Q2가 늦음. 규칙 안 해결이 없을 때 어떤 규칙을 풀지.
   engine_support: S2는 분할 금지라 규칙 안 계획이 없습니다. 관련자 검토 뒤 Hive가 풀 수 있는 규칙마다 가능한 계획 수를 계산해 PM에게 올리고, PM이 허락한 규칙으로 다시 계획을 만듭니다.
+  free_input: true
+  composer: questions
+  templates:
+  - tag: 질문
+    text: '[업무] 작업은 언제 끝나요?'
+  - tag: 빈 사람
+    text: '[요일 오전/오후]에 비어 있는 사람이 누구예요?'
+  examples:
+  - Q2 통합 QA 작업은 언제 끝나요?
+  - 목요일 오후에 비어 있는 사람이 누구예요?
 people:
 - id: mia
   name: Mia

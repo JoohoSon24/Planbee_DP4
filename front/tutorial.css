@@ -18,14 +18,16 @@
 .tut-bubble p{grid-column:1/-1;margin:8px 0 0;font-size:13px;line-height:1.65}
 .tut-bubble .tut-todo{grid-column:1/-1;margin-top:10px;font-size:12px;padding:8px 10px;border-radius:10px;background:var(--honey-soft);border:1px solid color-mix(in srgb,var(--honey) 45%,transparent)}
 .tut-bubble .tut-todo.wait{background:var(--soft);border-color:var(--line);color:var(--muted)}.tut-bubble .tut-todo.wait:before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--honey);animation:tut-blink 1.2s ease-in-out infinite}
+.tut-bubble .tut-todo.blocked{background:var(--soft);border-color:color-mix(in srgb,var(--honey) 45%,transparent);color:var(--ink)}
 .tut-bubble .tut-todo.done{background:var(--soft);border-color:var(--line);color:var(--muted)}
 .tut-bubble .tut-todo.done:before{content:'✓ ';color:var(--ok)}
 .tut-bubble .tut-rec{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .tut-bubble .tut-rec span{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--tile);border:1px solid var(--line)}
-.tut-bubble .tut-nav{grid-column:1/-1;display:flex;align-items:center;gap:6px;margin-top:12px}.tut-bubble .tut-nav button{white-space:nowrap;flex-shrink:0}
+/* dots get their own line so End · Back · Skip always fit inside the bubble */
+.tut-bubble .tut-nav{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;min-width:0}.tut-bubble .tut-nav button{white-space:nowrap;flex-shrink:0;max-width:100%}
 .tut-bubble .tut-nav .tut-skip{margin-right:auto;background:none;border:0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;padding:4px 0}
 .tut-bubble .tut-nav .tut-skip:hover{color:var(--ink);text-decoration:underline}
-.tut-dots{display:flex;gap:4px;margin-right:6px}.tut-dots i{width:6px;height:6px;border-radius:50%;background:var(--line)}.tut-dots i.on{background:var(--honey)}
+.tut-dots{display:flex;gap:4px;order:-1;flex-basis:100%;margin:0 0 4px}.tut-dots i{width:6px;height:6px;border-radius:50%;background:var(--line)}.tut-dots i.on{background:var(--honey)}
 
 /* the recommended choice in the [blank] picker */
 .blank-pick button.tut-recommend{border-color:var(--honey)!important;background:var(--honey-soft)!important;position:relative}

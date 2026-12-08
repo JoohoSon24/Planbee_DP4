@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan Bee · 세션 기록</title>
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--ink:#1d1c19;--muted:#6f6b62;--line:#e2ded4;--honey:#e2a72e;--soft:#fbf3df;--bad:#c2410c;--ok:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#141310;--panel:#1d1b17;--ink:#eeebe3;--muted:#a19c90;--line:#34312a;--soft:#2b2516;--bad:#fb923c;--ok:#4ade80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:24px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:20px;margin:0}h1 small{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:4px;padding:6px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:var(--honey)}.btn.go{background:var(--honey);border-color:var(--honey);color:#1b1506;font-weight:600}.btn.sm{padding:3px 8px;font-size:12px}.btn.warn{color:var(--bad)}
+label.opt{font-size:13px;color:var(--muted);display:inline-flex;gap:5px;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:auto}
+table{border-collapse:collapse;width:100%;min-width:1080px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;background:var(--panel);position:sticky;top:0}tr:last-child td{border-bottom:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}tr.excluded td{opacity:.5}tr.excluded td.acts{opacity:1}
+.who{font-weight:700}.id{display:block;font-size:11px;color:var(--muted);font-family:ui-monospace,Menlo,monospace}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin:1px 2px 1px 0}
+.tag.live{border-color:var(--honey);background:var(--soft);color:var(--ink)}.tag.bad{border-color:var(--bad);color:var(--bad)}.tag.ok{border-color:var(--ok);color:var(--ok)}
+.acts{display:flex;flex-wrap:wrap;gap:4px}.note{color:var(--muted);font-size:12px;max-width:220px}
+.empty{padding:28px;text-align:center;color:var(--muted)}#msg{min-height:20px;font-size:13px;color:var(--muted);margin:10px 2px}
+.totals{display:flex;flex-wrap:wrap;gap:18px;margin:0 2px 12px;font-size:13px;color:var(--muted)}.totals b{color:var(--ink);font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>세션 기록<small id="where">runs/sessions/</small></h1>
+    <div class="bar">
+      <a class="btn" href="/session/all-reports.csv">전체 보고 CSV</a>
+      <a class="btn" href="/session/sessions.csv">세션 요약 CSV</a>
+      <a class="btn" href="/session/all.zip">전체 ZIP</a>
+      <a class="btn go" href="/?facilitator=1">앱으로</a>
+    </div>
+  </header>
+  <div class="bar" style="margin-bottom:12px">
+    <label class="opt"><input type="checkbox" id="auto"> 참가자 없는 기록도 보기</label>
+    <label class="opt"><input type="checkbox" id="trash"> 휴지통</label>
+    <button class="btn sm" id="reload" type="button">새로고침</button>
+  </div>
+  <div class="totals" id="totals"></div>
+  <div class="card"><table>
+    <thead><tr><th>참가자</th><th>메모</th><th>시작</th><th class="num">길이</th><th class="num">보고</th><th class="num">적용</th><th class="num">실패</th><th class="num">안까지 중앙값</th><th>튜토리얼</th><th>상태</th><th>작업</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="11" class="empty">불러오는 중…</td></tr></tbody>
+  </table></div>
+  <div id="msg"></div>
+</main>
+<script>
+(function(){
+  'use strict';
+  var rows=document.getElementById('rows'),msg=document.getElementById('msg');
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function when(iso){if(!iso)return '';var d=new Date(iso);return isNaN(d)?iso:(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+  function mins(s){if(s==null)return '';s=Math.round(s);return s<60?s+'초':Math.floor(s/60)+'분 '+(s%60?s%60+'초':'');}
+  async function call(path,body){var r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{}),cache:'no-store'});
+    var data=await r.json().catch(function(){return {};});if(!r.ok)throw new Error(data.detail||r.status);return data;}
+  async function load(){
+    var trash=document.getElementById('trash').checked,auto=document.getElementById('auto').checked;
+    var list=await fetch('/session/list?auto='+(auto?1:0)+'&trash='+(trash?1:0),{cache:'no-store'}).then(function(r){return r.json();}).catch(function(e){msg.textContent='불러오지 못했어요: '+e.message;return [];});
+    list=list.slice().reverse();
+    var counted=list.filter(function(x){return !x.excluded&&!x.auto;});
+    var sum=function(k){return counted.reduce(function(a,x){return a+(x[k]||0);},0);};
+    document.getElementById('totals').innerHTML=trash?'<span>휴지통 '+list.length+'개 · 복구하면 목록으로 돌아가요</span>':
+      '<span>집계 대상 세션 <b>'+counted.length+'</b></span><span>보고 <b>'+sum('reports')+'</b> (Live '+sum('live_reports')+')</span><span>적용 <b>'+sum('applied')+'</b></span><span>실패 <b>'+sum('failed')+'</b></span><span>입력 이해 <b>'+sum('understood')+'/'+sum('reports')+'</b></span>';
+    if(!list.length){rows.innerHTML='<tr><td colspan="11" class="empty">'+(trash?'휴지통이 비어 있어요.':'아직 세션이 없어요. 앱의 세션 기록 창에서 참가자 세션을 시작하세요.')+'</td></tr>';return;}
+    rows.innerHTML=list.map(function(x){
+      var state=x.current?'<span class="tag live">진행 중</span>':x.ended_at?'<span class="tag ok">끝남</span>':'<span class="tag bad">끝내지 않음</span>';
+      if(x.auto)state+='<span class="tag">참가자 없음</span>';if(x.excluded)state+='<span class="tag">집계 제외</span>';
+      if(x.http_errors)state+='<span class="tag bad">서버 오류 '+x.http_errors+'</span>';
+      var id=encodeURIComponent(x.id),acts=trash?'<button class="btn sm" data-act="restore">복구</button>':
+        '<a class="btn sm" href="/session/export?format=json&id='+id+'">JSON</a><a class="btn sm" href="/session/export?format=csv&id='+id+'">CSV</a>'+
+        '<button class="btn sm" data-act="edit">수정</button>'+
+        '<button class="btn sm" data-act="exclude">'+(x.excluded?'집계에 넣기':'집계에서 빼기')+'</button>'+
+        (!x.current&&!x.ended_at?'<button class="btn sm" data-act="finish">끝내기·저장</button>':'')+
+        (!x.current?'<button class="btn sm warn" data-act="trash">휴지통</button>':'');
+      return '<tr data-id="'+esc(x.id)+'" data-participant="'+esc(x.participant||'')+'" data-note="'+esc(x.note||'')+'" data-excluded="'+(x.excluded?1:0)+'"'+(x.excluded?' class="excluded"':'')+'>'+
+        '<td><span class="who">'+esc(x.participant||'—')+'</span><span class="id">'+esc(x.id)+'</span></td>'+
+        '<td class="note">'+esc(x.note)+'</td><td>'+esc(when(x.started_at))+'</td><td class="num">'+esc(mins(x.duration_s))+'</td>'+
+        '<td class="num">'+x.reports+(x.live_reports?' <span class="tag live">Live '+x.live_reports+'</span>':'')+'</td><td class="num">'+x.applied+'</td>'+
+        '<td class="num">'+(x.failed?'<span class="tag bad">'+x.failed+'</span>':'0')+'</td><td class="num">'+esc(mins(x.median_seconds_to_options))+'</td>'+
+        '<td>'+(x.tutorial_finished?'완주':'—')+(x.tutorial_steps_skipped?' <span class="tag">건너뜀 '+x.tutorial_steps_skipped+'</span>':'')+'</td>'+
+        '<td>'+state+'</td><td><div class="acts">'+acts+'</div></td></tr>';}).join('');
+    msg.textContent='';}
+  rows.addEventListener('click',async function(e){
+    var b=e.target.closest('[data-act]');if(!b)return;var tr=b.closest('tr'),id=tr.dataset.id,who=tr.dataset.participant||id,base='/session/'+encodeURIComponent(id);
+    try{
+      if(b.dataset.act==='edit'){var p=window.prompt('참가자 번호',tr.dataset.participant);if(p===null)return;var n=window.prompt('메모',tr.dataset.note);if(n===null)return;
+        await call(base+'/edit',Object.assign({note:n},p.trim()?{participant:p.trim()}:{}));msg.textContent=who+' 수정했어요.';}
+      else if(b.dataset.act==='exclude'){await call(base+'/edit',{excluded:tr.dataset.excluded!=='1'});}
+      else if(b.dataset.act==='finish'){await call(base+'/finish');msg.textContent=who+' 세션을 끝내고 폴더에 JSON·CSV를 저장했어요.';}
+      else if(b.dataset.act==='trash'){if(!window.confirm(who+' 세션을 휴지통(runs/sessions/_trash/)으로 옮길까요? 휴지통에서 복구할 수 있어요.'))return;await call(base+'/trash');msg.textContent=who+' 휴지통으로 옮겼어요.';}
+      else if(b.dataset.act==='restore'){await call(base+'/restore');msg.textContent=who+' 복구했어요.';}
+      load();
+    }catch(err){msg.textContent='실패: '+err.message;}});
+  ['auto','trash'].forEach(function(k){document.getElementById(k).addEventListener('change',load);});
+  document.getElementById('reload').addEventListener('click',load);
+  load();setInterval(function(){if(!document.hidden)load();},15000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+title: 팀원 보고
+# DPM5 세션: 시나리오를 열면 팀원의 보고가 팀 채널에 올라온다. 보고된 변경은 이미 보드의 가용 시간 제약에 반영돼 있다(source.md).
+# '영향 보기' = DPM4 평가와 같은 경로(engine.start에 업무를 지정, 모델이 보고를 다시 읽지 않음).
+issues:
+- id: m4_g2_art_slip_report
+  task: A1
+  owner: mia
+  day_from: 1.5
+  post: true
+  title: 화요일 · Mia 보스 그림 최종본 지연
+  text: 보스 그림 A1 러프는 화요일 오후까지 전달할 수 있지만, 수요일 오전에는 마무리 작업을 할 수 없게 됐어요. 최종본은 수요일 오후에 전달할게요.

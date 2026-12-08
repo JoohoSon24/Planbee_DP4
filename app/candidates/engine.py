@@ -6,12 +6,13 @@ from hashlib import sha256
 from types import SimpleNamespace as NS
 import itertools
 import json
+import re
 import os
 import time
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from .models import Assessment, Consent, ConstraintReview, Designs, Opinion, Part, Speech, Transformation, TaskSelection, ReportedChange
+from .models import Assessment, Consent, ConstraintReview, Designs, Opinion, Part, Speech, Transformation, TaskSelection, ReportedChange, RevisionRequest
 from . import plans
 from . import relax
 from .generator import enumerate_plans, snapshot, view, canonical, execution_key
@@ -97,6 +98,9 @@ def invoke(db,run,schema,group,name,facts,pid=None):
                     event(db,run,'hive','SCHEMA_REPAIR','생성 응답 형식이 잘못되어 필드별 오류를 한 번만 전달합니다. 같은 요청의 무제한 재시도는 하지 않습니다.')
                     repair=prompts.load_prompt('candidate_generation','format_repair')
                     result=adapter._ask(schema,repair,{**facts,'format_errors':error},os.environ.get('PLANBEE_GENERATOR_MODEL'))
+                if result is None and schema is ReportedChange and (adapter.last_error or {}).get('type') in ('ValidationError','JSONDecodeError'):
+                    # One retry for reading the PM's message: a format slip must not end the run (P2, 12/4).
+                    result=adapter._ask(schema,instruction,{**facts,'format_errors':deepcopy(adapter.last_error)},os.environ.get('PLANBEE_GENERATOR_MODEL'))
                 if result is None:raise ModelFailure(json.dumps(adapter.last_error,ensure_ascii=False))
                 check_time(run)
             else:
@@ -229,6 +233,7 @@ def mock_reply(db,run,schema,facts,pid):
                     Part(key='core',title=t.title+' 보유분',what=t.title+'의 '+str(piece.get('title','조각'))+' 이외 원 업무',effort=t.d-n),
                     Part(key='piece',title=piece['title'],what=piece.get('what') or piece['title'],effort=n)])]
         return Designs(templates=templates,reason='Mock 대본 기반 의미 설계. 없으면 전체 양도와 다른 업무 이동만 탐색.')
+    if schema is RevisionRequest:return mock_revision(facts)
     if schema is ConstraintReview and facts.get('language')=='en':
         return ConstraintReview(recipient='pm',message='I checked the order of the remaining work and the public schedule. No plan in the current search meets the deadline.',required_decision='Without cutting required work or checks, ask the PM which rule may change.')
     if schema is ConstraintReview:
@@ -275,7 +280,7 @@ def fail(db,run,reason):
     event(db,run,'hive','END',f'협상을 마쳤어요. {reason} · 미합의 변경은 적용하지 않고 PM에게 상황을 전달합니다.',reason_en=f'Negotiation ended ({reason}). Nothing unagreed is applied; the situation goes to the PM.')
 
 
-def start(db,task_id,issue,settings=None,phase_after=None,reporter=None,language='ko'):
+def start(db,task_id,issue,settings=None,phase_after=None,reporter=None,language='ko',reported=None):
     b=store.board(db);hive.schedule(b)
     t=b.tasks.get(task_id)
     if task_id and (not t or t.cut or t.kind in ('done','milestone','prop') or t.d<=0):raise ValueError('실행 가능한 Task를 선택하세요')
@@ -295,6 +300,11 @@ def start(db,task_id,issue,settings=None,phase_after=None,reporter=None,language
     patch(run,initial_milestones=runlogs.milestones(db))
     input_turn=runlogs.start_turn(db,run,'candidate_input')
     event(db,run,'hive','ISSUE','보고를 받았어요.',reason_en='Report received.')
+    if reported:
+        # A dated teammate report: code already applied its stated change, so no model re-reads or re-estimates it.
+        patch(run,reported_change=dict(kind='report',applied=reported))
+        if reported.get('summary'):
+            event(db,run,'hive','CHANGE_APPLIED',f"보고를 보드에 반영했어요: {reported['summary']}",reason_en=f"Applied the report to the board: {reported['summary']}")
     # The issue owner's estimate changes the problem, never an allocation consent.
     try:
         if t is None and store.meta(db,'free_input'):
@@ -428,14 +438,18 @@ def objective_key(c):
     m=c['metrics'];return (m['reassigned'],m['other_tasks_moved'],m['deferred'],m['people_changed'],m['max_load'],c['id'])
 
 
+def split(c):return json.dumps(sorted((a['who'],a['what']) for a in c['allocations']))
+def extras(c):return {json.dumps(ch,sort_keys=True) for ch in c.get('schedule_changes',[])}|{json.dumps(x,sort_keys=True) for x in c.get('plan_actions',[])}
+def undominated(plans):
+    return [c for c in plans if not any(o is not c and split(o)==split(c) and extras(o)<extras(c) for o in plans)]
+
+
 def shortlist_objective(db,run):
     """Discussion mode: Hive orders plans by the fixed rule, one per family first."""
     allc=deepcopy(run.ctx['candidates']);source=store.board(db).tasks[run.ctx['task']]
     for c in allc:c['metrics']=plan_metrics(c,source.id,source.who)
     # A plan with the same work split and plan operators as another valid plan, plus extra
     # moves, changes more for nothing: it stays in the pool but not in the discussion.
-    def split(c):return json.dumps(sorted((a['who'],a['what']) for a in c['allocations']))
-    def extras(c):return {json.dumps(ch,sort_keys=True) for ch in c.get('schedule_changes',[])}|{json.dumps(x,sort_keys=True) for x in c.get('plan_actions',[])}
     for c in allc:
         lighter=[o for o in allc if o is not c and split(o)==split(c) and extras(o)<extras(c)]
         c['metrics']['dominated_by']=min(lighter,key=objective_key)['id'] if lighter else None
@@ -452,8 +466,12 @@ def shortlist_objective(db,run):
     picked.sort(key=objective_key)
     for i,c in enumerate(ranked):c['metrics']['objective_rank']=i+1
     for c in allc:c.pop('letter',None)
-    for i,c in enumerate(picked):c['letter']=chr(65+i)
-    patch(run,candidates=allc,shortlist=[c['id'] for c in picked])
+    # A plan keeps its letter for the whole thread; plans first shown after a revision get the next letters.
+    known=run.ctx.get('letters',{});nxt=max((ord(x) for x in known.values()),default=64)+1
+    for c in picked:
+        if c['id'] in known:c['letter']=known[c['id']]
+        else:c['letter']=chr(nxt);nxt+=1
+    patch(run,candidates=allc,shortlist=[c['id'] for c in picked],letters={**run.ctx.get('letters',{}),**{c['id']:c['letter'] for c in picked}})
     dropped=sum(1 for c in allc if c['metrics']['dominated_by'])
     event(db,run,'hive','SHORTLIST',f'바뀌는 일이 적은 순으로 {len(picked)}개를 토론에 올려요.'+(f' 같은 배분에 불필요한 이동만 더한 {dropped}개는 뺐어요.' if dropped else ''),
         reason_en=f'{len(picked)} plans that change the least go to discussion.'+(f' {dropped} plans that only add needless moves to the same split were left out.' if dropped else ''))
@@ -612,12 +630,19 @@ def span_label(a,z):
     return slot_label(a)+' ~ '+slot_label(max(a,z-0.5))
 
 
-def week_grid(b,eligible):
-    """Who is on what in each half-day from now to the deadline, so the model reads instead of computing."""
-    out={}
+def week_grid(b,eligible,unavailable=None):
+    """Who is on what in each half-day from now to the deadline, so the model reads instead of computing.
+    A reported absence wins over '비어 있음' (P2/12-4: Zoe, absent Thursday afternoon, was called free)."""
+    out={};unavailable=unavailable or {}
+    def away(p,x):
+        return next((w for w in unavailable.get(p,[]) if w.get('start',99)<=x+hive.EPS and x+hive.EPS<w.get('end',-1)),None)
     x=b.now
     while x<b.week_end-hive.EPS:
-        out[slot_label(x)]={b.people[p].name:next((t.id for t in eligible if t.who==p and t.s<=x+hive.EPS and t.s+t.d>x+hive.EPS),'비어 있음') for p in b.people}
+        row={}
+        for p in b.people:
+            w=away(p,x)
+            row[b.people[p].name]=('부재'+(f" ({w['reason']})" if w.get('reason') else '')) if w else next((t.id for t in eligible if t.who==p and t.s<=x+hive.EPS and t.s+t.d>x+hive.EPS),'비어 있음')
+        out[slot_label(x)]=row
         x+=0.5
     return out
 
@@ -639,6 +664,53 @@ def quoted(b,issue):
     return out
 
 
+PUBLIC_TASK_KEYS=('allowed_assignees','required_parts','splittable_hint','deliverable','fixed_start','earliest_start','latest_finish','defer_option','optional','priority')
+
+
+def latest_plans_run(db,exclude=None):
+    return next((r for r in db.scalars(select(Run).where(Run.kind=='candidate').order_by(Run.id.desc()))
+                 if r.id!=exclude and ((r.ctx or {}).get('candidates') or (r.ctx or {}).get('pool_all'))),None)
+
+
+def plans_context(db,prev,b):
+    """Public facts about the latest plans on this board, so Hive can say why: who could take the work in any
+    valid plan, what each plan on screen changes, and what the proxies said in public. Delegation cards stay private."""
+    if prev is None or not ((prev.ctx or {}).get('candidates') or (prev.ctx or {}).get('pool_all')):return None
+    ctx=prev.ctx;src=b.tasks.get(ctx.get('task'))
+    if src is None:return None
+    owner=src.who;pool=ctx.get('pool_all') or ctx['candidates'];letters=ctx.get('letters',{})
+    name=lambda pid:b.people[pid].name if pid in b.people else pid
+    def plan(c):
+        rec,moved,deferred=plan_touch(c,owner)
+        return dict(letter=letters.get(c['id']),work=[dict(who=name(a['who']),what=a['title']) for a in c['allocations']],
+                    new_work_for=sorted(map(name,rec)),moved_tasks=sorted(moved),deferred_tasks=sorted(deferred))
+    shown=[c for c in pool if c['id'] in set(ctx.get('final_candidates') or (ctx.get('pm_revision') or {}).get('shown',[]))]
+    said=[dict(who=name(e['requester']),plan=letters.get(e.get('candidate_id')),says=e['response'],reason=(e.get('reason') or '')[:160])
+          for e in ctx.get('public_history',[]) if e.get('phase')=='fairness_discussion' and e.get('requester') not in ('hive','pm',None)][-16:]
+    # Ready-made sentences: the model cites these instead of deriving reasons from the raw lists.
+    parts=(src.context or {}).get('required_parts') or []
+    can={pid for p in parts for pid in p.get('assignees',[])}|set((src.context or {}).get('allowed_assignees') or [])
+    counts={pid:sum(1 for c in pool if pid in plan_touch(c,owner)[0]) for pid in b.people if pid!=owner}
+    lines=[f"{src.title}의 조각 ‘{p['title']}’은(는) 업무 규칙상 {', '.join(map(name,p.get('assignees',[])))}만 맡을 수 있어요." for p in parts if p.get('assignees')]
+    lines.append(f"검증을 통과한 계획은 {len(pool)}개이고, 새 일을 받는 사람별로 보면 "+', '.join(f'{name(p)} {n}개' for p,n in counts.items())+'예요.')
+    for p,n in counts.items():
+        if n==0:lines.append(f"{name(p)}이(가) 일을 받는 계획은 없어요"+(' — 업무 규칙상 이 업무의 조각을 맡을 수 없어요.' if can and p not in can else ' — 규칙상 가능하지만 마감 안에 들어가는 배치가 없었어요.'))
+    for c in shown:
+        rec,moved,deferred=plan_touch(c,owner)
+        bits=[f"{name(a['who'])}이(가) {a['title']} 맡음" for a in c['allocations'] if a['who']!=owner]
+        bits+=[f"{b.tasks[t].title if t in b.tasks else t} 일정 이동" for t in sorted(moved)]+[f"{b.tasks[t].title if t in b.tasks else t} 다음 스프린트로 미룸" for t in sorted(deferred)]
+        lines.append(f"안 {letters.get(c['id'],'?')}: "+(', '.join(bits) or '바뀌는 업무 없음')+'.')
+    if len(pool)>len(undominated(pool)):
+        lines.append(f"나머지 {len(pool)-len(undominated(pool))}개는 화면의 안과 같은 배분에 일정 이동만 더한 안이라 올리지 않았어요.")
+    return dict(summary=lines,status=prev.status,applied=ctx.get('termination')=='applied',
+        source_task=dict(id=src.id,title=src.title,owner=name(owner),rules={k:v for k,v in (src.context or {}).items() if k in PUBLIC_TASK_KEYS}),
+        valid_plans=len(pool),undominated_plans=len(undominated(pool)),plans_on_screen=[plan(c) for c in shown],
+        new_work_in_valid_plans={name(pid):sum(1 for c in pool if pid in plan_touch(c,owner)[0]) for pid in b.people if pid!=owner},
+        tasks_moved_or_deferred_in_valid_plans={tid:n for tid in sorted({t for c in pool for t in plan_touch(c,owner)[1]|plan_touch(c,owner)[2]})
+            for n in [sum(1 for c in pool if tid in plan_touch(c,owner)[1]|plan_touch(c,owner)[2])]},
+        public_discussion=said)
+
+
 def apply_reported_change(db,run,b,issue,reporter):
     """Free-input scenario: the model turns the report into one board change, which code checks and applies."""
     if not live(run):
@@ -646,6 +718,12 @@ def apply_reported_change(db,run,b,issue,reporter):
         patch(run,termination='issue_needs_clarification',clarification='자유 입력 시나리오는 Live LLM으로 서버를 켰을 때만 동작해요. (python3.13 start.py --llm live)')
         event(db,run,'hive','CLARIFY',run.ctx['clarification'],reason_en='The free-input scenario needs the live model (start the server with --llm live).')
         return None
+    eligible,facts=board_facts(db,b,issue,reporter,latest_plans_run(db,exclude=run.id))
+    change=invoke(db,run,ReportedChange,'input','apply_change',facts)
+    return handle_reading(db,run,b,eligible,facts,change)
+
+
+def board_facts(db,b,issue,reporter,context_run=None):
     eligible=[x for x in b.tasks.values() if not x.cut and x.kind not in ('done','milestone','prop') and x.d>0]
     facts=dict(issue=issue,reporter=reporter,now=b.now,week_end=b.week_end,
         time_axis='0=월 09:00, 0.5=월 13:00, 1=화 09:00 … 4.5=금 13:00, 5=금 18:00. 오전 [d,d+0.5), 오후 [d+0.5,d+1)',
@@ -653,17 +731,69 @@ def apply_reported_change(db,run,b,issue,reporter):
         tasks=[dict(id=x.id,title=x.title,owner=x.who,start=x.s,end=x.s+x.d,when=span_label(x.s,x.s+x.d),days=x.d,priority=(x.context or {}).get('priority')) for x in eligible],
         handoffs=[dict(id=h.id,from_task=h.from_task,to_task=h.to_task,title=h.title,promised=h.t) for h in b.hands.values() if not h.done],
         unavailable={pid:(store.card(db,pid).policy or {}).get('unavailable',[]) for pid in b.people},
-        references=quoted(b,issue),week=week_grid(b,eligible))
+        references=quoted(b,issue))
+    facts['week']=week_grid(b,eligible,facts['unavailable'])
     facts['free']={k:[n for n,v in row.items() if v=='비어 있음'] for k,row in facts['week'].items()}
-    change=invoke(db,run,ReportedChange,'input','apply_change',facts)
+    facts['current_plans']=plans_context(db,context_run,b)
+    return eligible,facts
+
+
+QUESTIONS_ONLY_TEXT='이 창에서는 보드에 대한 질문에 답해요. 일정 변동은 팀원의 보고로 들어오고, 계획은 보고의 ‘영향 보기’에서 다시 짭니다.'
+QUESTIONS_ONLY_EN='This box answers questions about the board. Schedule changes come in as teammates’ reports; plans are made from a report’s “See the impact”.'
+
+
+def answer_question(db,question,language='ko',previous=None):
+    """DPM5: a question in the channel is not an issue. It starts no run and changes nothing; Hive answers from
+    public facts, including the latest plans on this board (rules, who could take work, what the proxies said)."""
+    b=store.board(db);hive.schedule(b)
+    context=latest_plans_run(db)
+    _,facts=board_facts(db,b,question,'pm',context)
+    # Follow-ups ("Zoe는?", "그럼 금요일은?") are read with the last questions and answers.
+    facts['previous_qa']=[dict(question=q['question'],answer=q['answer']) for q in (previous or [])[-3:]]
+    adapter=get_llm()
+    if not isinstance(adapter,LiveLLM):
+        return dict(kind='mock',answer='질문 답은 Live 모델로 서버를 켰을 때만 나와요.',answer_en='Answers need the live model.',context_run=context.id if context else None)
+    instruction=prompts.load_prompt('input','apply_change')
+    if language=='en':instruction+='\n\nThe session language is English. Write the answer in English. Keep IDs exactly as given.'
+    model=os.environ.get('PLANBEE_GENERATOR_MODEL')
+    result=adapter._ask(ReportedChange,instruction,facts,model)
+    if result is None and (adapter.last_error or {}).get('type') in ('ValidationError','JSONDecodeError'):
+        result=adapter._ask(ReportedChange,instruction,{**facts,'format_errors':deepcopy(adapter.last_error)},model)
+    out=dict(context_run=context.id if context else None)
+    if result is None:
+        return dict(out,kind='error',error=json.dumps(adapter.last_error,ensure_ascii=False)[:1500],answer='답을 만드는 중에 문제가 있었어요. 한 번 더 물어봐 주세요.',answer_en='Something went wrong while answering. Please ask once more.')
+    out.update(kind=result.kind,read_as=result.model_dump())
+    if result.kind=='question' and (result.answer or '').strip():return dict(out,answer=result.answer.strip())
+    if result.kind in ('change','request'):
+        waiting=context is not None and context.status=='awaiting_pm_selection'
+        return dict(out,answer=('계획을 바꾸고 싶으면 계획 아래 ‘수정 요청’에 적어 주세요. 예: “Sam에게는 새 일을 주지 말아 주세요”. ' if waiting else '')+'일정 변동은 팀원의 보고로 들어와요. 이 창에서는 보드와 계획에 대한 질문에 답해요.',
+                    answer_en=('To change the plans, use “Request revision” under them. ' if waiting else '')+'Schedule changes come in as teammates’ reports. This box answers questions about the board and the plans.')
+    return dict(out,answer='보드나 계획에 대해 물어볼 수 있어요. 예: “왜 Sam이 맡아요?”, “Ben은 안 돼요?”, “목요일 오후에 비어 있는 사람은?”',
+                answer_en='You can ask about the board or the plans, e.g. “Why Sam?”, “Can Ben take it?”, “Who is free Thursday afternoon?”')
+
+
+def handle_reading(db,run,b,eligible,facts,change):
+    questions_only=store.meta(db,'composer',None)=='questions'
+    if questions_only and change.kind in ('change','request'):
+        # DPM5 sessions: schedule changes arrive as teammates' reports; the composer only answers questions about the board.
+        # What the PM tried to do is kept (read_as) as session data.
+        run.status='done';run.step='done'
+        text='이 창에서는 보드에 대한 질문에 답해요. 일정 변동은 팀원의 보고로 들어오고, 계획은 보고의 ‘영향 보기’에서 다시 짭니다.'
+        patch(run,termination='not_a_change',clarification=text,input_kind=change.kind,questions_only=True,read_as=change.model_dump())
+        event(db,run,'hive','CLARIFY',text,reason_en=QUESTIONS_ONLY_EN)
+        return None
+    if change.kind=='request':return pm_request(db,run,b,eligible,change,facts)
     if change.kind!='change':
         run.status='done';run.step='done'
         text=(change.answer or '').strip() if change.kind=='question' else ''
         text=text or '이 창에는 이번 주 일정에 생긴 변경을 적어 주세요. 보드에 대한 질문에도 답할 수 있어요.'
         patch(run,termination='not_a_change',clarification=text,input_kind=change.kind)
         event(db,run,'hive','ANSWER' if change.kind=='question' else 'CLARIFY',text)
-        event(db,run,'hive','HINT','일정이 바뀌었다면 누가, 언제, 무엇을 못 하게 됐는지 적어 주세요. 그때 계획을 다시 짭니다.',
-              reason_en='If the schedule changed, say who can’t do what, and when. Hive will replan from that.')
+        if questions_only:
+            if change.kind!='question':event(db,run,'hive','HINT','업무가 언제 끝나는지, 언제 누가 비어 있는지 물어볼 수 있어요.',reason_en='You can ask when a task ends or who is free when.')
+        else:
+            event(db,run,'hive','HINT','일정이 바뀌었다면 누가, 언제, 무엇을 못 하게 됐는지 적어 주세요. 그때 계획을 다시 짭니다.',
+                  reason_en='If the schedule changed, say who can’t do what, and when. Hive will replan from that.')
         return None
     ids={x.id for x in eligible}
     if (not change.task_id or change.task_id not in ids) and change.person in b.people and change.unavailable_slots:
@@ -703,7 +833,7 @@ def apply_reported_change(db,run,b,issue,reporter):
     new_days=None
     if change.extra_days:
         # An amount stated in words wins over the model's number (templates write exactly one of these).
-        said=[v for k,v in (('반나절',0.5),('하루',1.0),('이틀',2.0),('half a day',0.5),('a day',1.0),('two days',2.0)) if k in str(issue)]
+        said=[v for k,v in (('반나절',0.5),('하루',1.0),('이틀',2.0),('half a day',0.5),('a day',1.0),('two days',2.0)) if k in str(facts["issue"])]
         if len(said)==1:change.extra_days=said[0]*(1 if change.extra_days>0 else -1)
         new_days=max(0.5,round((t.d+float(change.extra_days))*2)/2)
         if abs(new_days-t.d)>hive.EPS:t.d=new_days;applied.append(f'{t.title} {t.d:g}일')
@@ -719,6 +849,69 @@ def apply_reported_change(db,run,b,issue,reporter):
     event(db,run,'hive','CHANGE_APPLIED',f'보고를 보드에 반영했어요: {change.summary or "; ".join(applied)}',
           reason_en=f'Applied the report to the board: {change.summary or "; ".join(applied)}')
     return b.tasks[t.id]
+
+
+def pm_request(db,run,b,eligible,change,facts):
+    """The PM asks the team to try something ("can G2 finish sooner?", "can Mia and Ben rebalance?").
+    Nothing on the board changes now: the usual plans and discussion run, kept to plans that do what was asked."""
+    ids={x.id for x in eligible}
+    name=lambda pid:b.people[pid].name if pid in b.people else pid
+    def by_name(x):
+        if x in b.people:return x
+        return next((p.id for p in b.people.values() if x and x.strip().lower() in (p.name.lower(),p.id.lower())),None)
+    person,other=by_name(change.person),by_name(change.other_person)
+    for ref in facts['references']:
+        if ref['type']=='person' and not person:person=ref['id']
+        elif ref['type']=='person' and ref['id']!=person and not other:other=ref['id']
+    task=change.task_id if change.task_id in ids else None
+    if not task:task=next((r['id'] for r in facts['references'] if r['type']=='task' and r['id'] in ids),None)
+    kind=change.request or ('coordinate' if other else 'faster')
+    if kind=='coordinate':
+        if person not in b.people or other not in b.people or person==other:
+            return _unclear(db,run,change.clarification or '어느 두 사람의 일을 조율할지 알려 주세요.')
+        if not task or b.tasks[task].who not in (person,other):
+            # The busier person's next unfinished work is what can be shared.
+            mine=lambda pid:sorted((x for x in eligible if x.who==pid and x.s+x.d>b.now+hive.EPS),key=lambda x:x.s)
+            load=lambda pid:sum(x.d for x in mine(pid))
+            first,second=(person,other) if load(person)>=load(other) else (other,person)
+            pick=mine(first) or mine(second)
+            if not pick:return _unclear(db,run,'두 사람 모두 남은 업무가 없어요.')
+            task=pick[0].id;person,other=pick[0].who,(second if pick[0].who==first else first)
+        else:
+            other=other if b.tasks[task].who==person else person;person=b.tasks[task].who
+        text=f'{name(person)}와 {name(other)}의 일을 나눌 수 있는지 찾아요: {b.tasks[task].title}'
+        text_en=f'Looking for a way to share work between {name(person)} and {name(other)}: {b.tasks[task].title}'
+    else:
+        if not task:return _unclear(db,run,change.clarification or '어떤 업무를 더 빨리 끝내고 싶은지 알려 주세요.')
+        t=b.tasks[task];person=t.who;other=None
+        text=f'{t.title}을(를) 지금보다 빨리 끝낼 수 있는지 찾아요. 지금은 {slot_label(t.s+t.d-hive.EPS)}에 끝나요.'
+        text_en=f'Looking for a way to finish {t.title} sooner. It now ends {slot_label(t.s+t.d-hive.EPS)}.'
+    t=b.tasks[task]
+    patch(run,task=t.id,who=t.who,input_kind='request',reported_change=dict(kind='request'),
+          pm_request=dict(type=kind,task=t.id,person=person,other=other,end=t.s+t.d))
+    event(db,run,'hive','REQUEST',text,reason_en=text_en)
+    return t
+
+
+def _unclear(db,run,text):
+    run.status='done';run.step='done'
+    patch(run,termination='issue_needs_clarification',clarification=text,input_kind='request')
+    event(db,run,'hive','CLARIFY',text)
+    return None
+
+
+def request_filter(run,candidates):
+    """Keep only plans that do what the PM asked. Returns (kept, why-none text)."""
+    req=run.ctx.get('pm_request')
+    if not req:return candidates,None
+    if req['type']=='faster':
+        def end(c):
+            x=next((x for x in c['board']['tasks'] if x['id']==req['task']),None)
+            return x['start']+x['days'] if x else 99
+        kept=[c for c in candidates if end(c)<req['end']-hive.EPS]
+        return kept,'지금보다 빨리 끝내면서 마감과 규칙을 지키는 계획을 찾지 못했어요. 지금 계획을 유지해요.'
+    kept=[c for c in candidates if req['other'] in c.get('affected',[]) and c.get('operator')!='baseline']
+    return kept,'두 사람 사이에 일을 나누면서 마감과 규칙을 지키는 계획을 찾지 못했어요. 지금 계획을 유지해요.'
 
 
 def generate(db,run):
@@ -746,10 +939,15 @@ def generate(db,run):
     prior=run.ctx.get('candidates',[]) if run.ctx.get('supplement_conditions') else []
     known={c['id'] for c in prior}
     candidates=prior+[c for c in candidates if c['id'] not in known]
+    candidates,none_text=request_filter(run,candidates)
+    if run.ctx.get('pm_request') and not candidates:
+        event(db,run,'hive','REQUEST_NONE',none_text,reason_en='No plan does what was asked while keeping the deadline and rules. The current plan stays.')
     for c in candidates:c['snapshot_hash']=run.ctx['snapshot_hash']
     patch(run,candidates=candidates,generation=stats,generation_reason=result.reason,
         initial_cursor=0,final_cursor=0,initial_assessments={},final_assessments={},
         pool_hash=sha256(json.dumps([c['plan_hash'] for c in candidates]).encode()).hexdigest())
+    if not candidates and run.ctx.get('pm_request'):
+        run.status='done';run.step='done';patch(run,termination='request_no_plan');return
     if not candidates:
         if (t.context or {}).get('review_no_options'):review_no_options(db,run,b)
         if (t.context or {}).get('relaxations'):return rule_options(db,run,b)
@@ -1018,6 +1216,7 @@ def advance(db,run):
         node=run.step
         turn=runlogs.start_turn(db,run,node)
         if node=='candidate_generate':generate(db,run)
+        elif node=='candidate_revise':revise(db,run)
         elif node=='candidate_assess':assess(db,run)
         elif node=='candidate_discuss':discuss(db,run)
         elif node=='candidate_rank':assess(db,run,final=True)
@@ -1026,7 +1225,9 @@ def advance(db,run):
     except CallBudgetExceeded:fail(db,run,'max_llm_calls')
     except TimeLimit:fail(db,run,'max_wall_time')
     except ModelFailure as exc:
-        if run.step=='candidate_generate' and run.ctx.get('candidates') and run.ctx.get('supplement_conditions'):
+        if run.step=='candidate_revise':
+            patch(run,model_error=str(exc));back_to_options(db,run,'요청을 읽는 중 모델 응답에 문제가 있었어요. 보던 계획은 그대로예요. 한 번 더 적어 주세요.','The model failed while reading the request. The plans stay; please try once more.')
+        elif run.step=='candidate_generate' and run.ctx.get('candidates') and run.ctx.get('supplement_conditions'):
             patch(run,supplement_error=str(exc),final_cursor=0,final_assessments={})
             run.step='candidate_rank'
             event(db,run,'hive','SUPPLEMENT_FAILED','추가 후보 생성은 모델 응답 오류로 실패했어요. 기존 검증 후보를 보존하고 새 공개 조건으로 다시 평가합니다. 수락을 자동 재사용하지 않습니다.')
@@ -1034,6 +1235,103 @@ def advance(db,run):
         if 'turn' in locals():runlogs.finish_turn(db,run,turn)
     patch(run,active_seconds=run.ctx.get('active_seconds',0)+time.time()-step_started)
     return run
+
+
+def plan_touch(c,owner):
+    """Who gets new work and which other tasks move or are deferred, read from the validated plan."""
+    receivers={a['who'] for a in c['allocations'] if a['who']!=owner}|{ch['who'] for ch in c.get('schedule_changes',[]) if ch.get('who') and ch['who']!=owner}
+    moved={ch['task'] for ch in c.get('schedule_changes',[]) if ch.get('task')}
+    deferred={d['id'] for d in (c.get('board') or {}).get('deferred',[])}|{a['task'] for a in c.get('plan_actions',[]) if a.get('kind')=='defer' and a.get('task')}
+    return receivers,moved,deferred
+
+
+def revision_checks(cond,owner):
+    checks=[]
+    for pid in cond['avoid_people']:checks.append((('avoid',pid),lambda c,p=pid:p not in plan_touch(c,owner)[0]))
+    for pid in cond['need_people']:checks.append((('need',pid),lambda c,p=pid:p in plan_touch(c,owner)[0]))
+    for tid in cond['keep_tasks']:checks.append((('keep',tid),lambda c,x=tid:x not in plan_touch(c,owner)[1]|plan_touch(c,owner)[2]))
+    if cond['no_defer']:checks.append((('no_defer',None),lambda c:not plan_touch(c,owner)[2]))
+    return checks
+
+
+def condition_text(b,key):
+    kind,x=key;name=lambda pid:b.people[pid].name if pid in b.people else pid;title=lambda tid:b.tasks[tid].title if tid in b.tasks else tid
+    return {'avoid':lambda:f'{name(x)}에게 새 일 주지 않기','need':lambda:f'{name(x)}이(가) 일 맡기','keep':lambda:f'{title(x)} 그대로 두기','no_defer':lambda:'아무것도 미루지 않기'}[kind]()
+
+
+def condition_text_en(b,key):
+    kind,x=key;name=lambda pid:b.people[pid].name if pid in b.people else pid;title=lambda tid:en_title(b.tasks[tid].title) if tid in b.tasks else tid
+    return {'avoid':lambda:f'no new work for {name(x)}','need':lambda:f'{name(x)} takes work','keep':lambda:f'keep {title(x)} as is','no_defer':lambda:'defer nothing'}[kind]()
+
+
+def back_to_options(db,run,text,text_en):
+    run.status='awaiting_pm_selection';run.step='candidate_pm'
+    event(db,run,'hive','REVISION_NONE',text,reason_en=text_en)
+
+
+def mock_revision(facts):
+    """Offline reading of a revision request: names and task ids with a few verbs."""
+    text=facts['reason'];low=text.casefold()
+    out=dict(avoid_people=[],need_people=[],keep_tasks=[],no_defer=False)
+    neg=re.compile(r'(말고|빼|주지|맡기지|제외|대신|바쁘|not|no )')
+    for p in facts['people']:
+        for m in re.finditer(re.escape(p['name'].casefold()),low):
+            tail=low[m.end():m.end()+12]
+            (out['avoid_people'] if neg.search(tail) else out['need_people']).append(p['id']);break
+    for t in facts['tasks']:
+        if re.search(r'(?<![a-z0-9])'+re.escape(t['id'].casefold())+r'(?![0-9])',low):out['keep_tasks'].append(t['id'])
+    if not out['keep_tasks'] and re.search(r'미루지|이관하지|다음 스프린트로 보내지',text):out['no_defer']=True
+    found=any(out[k] for k in ('avoid_people','need_people','keep_tasks')) or out['no_defer']
+    return RevisionRequest(**out,summary='Mock: 이름과 업무 id로 읽은 조건' if found else '',
+        clarification=None if found else '누구에게 일을 주지 말지, 누가 맡을지, 어떤 업무를 그대로 둘지 알려 주세요.')
+
+
+def revise(db,run):
+    """PM 'request revision': read the conditions once, keep every valid plan that meets them, discuss the new ones."""
+    b=store.board(db);t=b.tasks[run.ctx['task']];owner=t.who;rev=run.ctx['pm_revision']
+    pool=run.ctx.get('pool_all') or run.ctx['candidates']
+    letters=run.ctx.get('letters',{})
+    shown_plans=[dict(letter=letters.get(c['id']),title=c['title'],
+        work=[dict(who=a['who'],what=a['title']) for a in c['allocations']],
+        moved=sorted(plan_touch(c,owner)[1]),deferred=sorted(plan_touch(c,owner)[2])) for c in pool if c['id'] in rev['shown']]
+    facts=dict(reason=rev['reason'],source_task=dict(id=t.id,title=t.title,owner=owner),
+        people=[dict(id=p.id,name=p.name,role=p.role) for p in b.people.values()],
+        tasks=[dict(id=x.id,title=x.title,owner=x.who) for x in b.tasks.values()],shown_plans=shown_plans,
+        previous_conditions=run.ctx.get('revision_conditions'),language=run.ctx.get('language','ko'))
+    read=invoke(db,run,RevisionRequest,'input','revise',facts)
+    cond=dict(avoid_people=[p for p in read.avoid_people if p in b.people and p!=owner],need_people=[p for p in read.need_people if p in b.people and p!=owner],
+        keep_tasks=[x for x in read.keep_tasks if x in b.tasks],no_defer=read.no_defer)
+    cond['need_people']=[p for p in cond['need_people'] if p not in cond['avoid_people']]
+    patch(run,revision_read=read.model_dump())
+    checks=revision_checks(cond,owner)
+    if not checks:
+        return back_to_options(db,run,(read.clarification or '어떻게 다시 짤지 알아듣지 못했어요.')+' 예: “Sam에게는 새 일을 주지 말아 주세요”, “S3는 미루지 말아 주세요”, “Ben이 맡게 해 주세요”.',
+            'I could not tell how to change the plans. For example: “No new work for Sam”, “Don’t defer S3”, “Let Ben take it”.')
+    label=' · '.join(condition_text(b,k) for k,_ in checks);label_en=' · '.join(condition_text_en(b,k) for k,_ in checks)
+    meets=[c for c in pool if all(ok(c) for _,ok in checks)]
+    on_screen=set(run.ctx.get('final_candidates',[]))
+    fresh=[c for c in undominated(meets) if c['id'] not in on_screen]   # a plan that only adds moves to one on screen is not new
+    if not fresh:
+        if meets:
+            letters=', '.join('안 '+letters[c['id']] for c in meets if c['id'] in on_screen and c['id'] in letters) or '보던 안'
+            more=len(meets)-len([c for c in meets if c['id'] in on_screen])
+            return back_to_options(db,run,f'조건({label})을 지키는 계획은 지금 보이는 {letters}예요.'+(f' 나머지 {more}개는 같은 배분에 일정 이동만 더한 안이라 올리지 않았어요.' if more>0 else '')+' 여기서 골라 주세요.',
+                f'Only the plans on screen meet the conditions ({label_en}). Please choose from them.')
+        alone=[(k,sum(1 for c in pool if ok(c))) for k,ok in checks]
+        blocking=[condition_text(b,k) for k,n in alone if n==0]
+        why=(f" ‘{blocking[0]}’만으로도 마감을 지키는 계획이 없어요." if blocking else ' 조건 하나하나는 가능하지만 함께 지키는 계획은 없어요.')
+        return back_to_options(db,run,f'조건({label})을 모두 지키면서 금요일 마감을 지키는 계획이 없어요.'+why+' 보던 계획은 그대로예요.',
+            f'No plan meets all the conditions ({label_en}) and the deadline. The plans you saw stay.')
+    clean=[{k:v for k,v in c.items() if k not in ('consents','letter','discussion_tally')} for c in meets]   # plans on screen that meet it stay in the running
+    participants=run.ctx.get('participants')
+    if participants and (t.context or {}).get('active_participants_only'):participants=sorted(set(participants)|{pid for c in clean for pid in c['affected']})
+    patch(run,pool_all=pool,candidates=clean,revision_conditions=cond,participants=participants,
+        shortlist=[],final_candidates=[],initial_cursor=0,final_cursor=0,initial_assessments={},final_assessments={},
+        round=0,stable_discussion_rounds=0,pool_revision=run.ctx['pool_revision']+1,
+        pool_hash=sha256(json.dumps([c['plan_hash'] for c in clean]).encode()).hexdigest())
+    event(db,run,'hive','REVISION',f'PM 조건: {label}. 검증을 통과한 계획 {len(pool)}개 중 조건을 지키는 계획 {len(meets)}개를 다시 토론에 올려요.',
+        reason_en=f'PM conditions: {label_en}. Of {len(pool)} valid plans, {len(meets)} meet them and go back to discussion.')
+    run.step='candidate_assess'
 
 
 def select_pm(db,run,action,candidate_id=None,plan_hash=None,reason=''):
@@ -1048,11 +1346,12 @@ def select_pm(db,run,action,candidate_id=None,plan_hash=None,reason=''):
             run.status='done';run.step='done';patch(run,termination='pm_rejected')
             if run.ctx.get('phase_after'):store.set_meta(db,'phase',run.ctx['phase_after'])
         else:
-            revised_candidates=[{k:v for k,v in c.items() if k!='consents'} for c in run.ctx['candidates']]
-            patch(run,supplement_conditions=[dict(who='pm',condition=reason)],pool_revision=run.ctx['pool_revision']+1,
-                final_candidates=[],candidates=revised_candidates,active_seconds=0,expires_at=time.time()+run.ctx['settings']['max_seconds'])
-            # Shared call budget is retained; PM does not implicitly buy extra calls.
-            run.status='running';run.step='candidate_generate'
+            # The PM's conditions are read once, then code filters every valid plan (revise()).
+            # The plans on screen stay until new ones pass discussion; the shared call budget is retained.
+            shown=sorted(set((run.ctx.get('pm_revision') or {}).get('shown',[]))|set(run.ctx.get('final_candidates',[])))
+            patch(run,pm_revision=dict(reason=reason,shown=shown,count=(run.ctx.get('pm_revision') or {}).get('count',0)+1),
+                active_seconds=0,expires_at=time.time()+run.ctx['settings']['max_seconds'])
+            run.status='running';run.step='candidate_revise'
         checkpoint(db,run);return run
     if candidate_id not in run.ctx.get('final_candidates',[]):raise ValueError('PM 최종 후보에 없는 계획')
     c=next(c for c in run.ctx['candidates'] if c['id']==candidate_id)

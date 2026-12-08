@@ -1,0 +1,224 @@
+# 목표 변경 시나리오: 랭킹이 선택에서 필수로. 반나절 칸 7개 (화 오후 ~ 금 오후).
+id: goal_rank
+title: 랭킹을 금요일 데모에 넣기
+slots: [tue_pm, wed_am, wed_pm, thu_am, thu_pm, fri_am, fri_pm]
+slot_labels: {tue_pm: 화 오후, wed_am: 수 오전, wed_pm: 수 오후, thu_am: 목 오전, thu_pm: 목 오후, fri_am: 금 오전, fri_pm: 금 오후}
+sprint: {name: 스프린트 12, goal: 금 정오 데모 빌드 · 스테이지 1~3 + 보스전, today: tue_pm}
+deadline: fri_am          # 금 정오 빌드 마감: 이 칸까지 끝난 것만 들어간다
+people:
+  mia: {name: Mia, role: 아트}
+  leo: {name: Leo, role: 게임플레이}
+  sam: {name: Sam, role: 서버}
+  ben: {name: Ben, role: UI · 레벨}
+  zoe: {name: Zoe, role: QA}
+# state: work = 사람이 붙음, wait = 사람 없이 돎(손이 빔), free = 빈 칸
+lanes:
+  mia: [[cutscene, work], [cutscene, work], [cutscene, wait], [cutscene, wait], [cutscene, work], [fx, work], [fx, work]]
+  leo: [[boss_ai, work], [boss_link, work], [boss_link, work], [boss_link, work], [build, work], [build, work], [build, wait]]
+  sam: [[save, work], [deploy, work], [deploy, work], [deploy, wait], [null, free], [null, free], [null, free]]
+  ben: [[stage3, work], [stage3, work], [stage3, work], [menu, work], [menu, work], [menu, work], [menu, work]]
+  zoe: [[stage_test, work], [stage_test, work], [stage_test, work], [autotest, wait], [integ, work], [integ, work], [integ, work]]
+tasks:
+  cutscene: {code: ART-1, name: 보스 컷신, owner: mia, kind: must, note: 렌더 2칸은 사람 없이 돈다, result: anim, todos: {콘티: 1, 키 동작: 1, 중간 동작: 1, 렌더: 0, 색 보정: 1}}
+  fx: {code: ART-2, name: 이펙트 다듬기, owner: mia, kind: optional, note: 데모에 없어도 된다, result: art, todos: {타격: 1, 폭발: 1, 화면 흔들림: 0}}
+  boss_ai: {code: GP-1, name: 보스 AI, owner: leo, kind: must, note: '', result: doc, todos: {공격 패턴 3종: 1, 단계 전환: 0, 난이도 값: 0}}
+  boss_link: {code: GP-2, name: 보스전 연결, owner: leo, kind: must, note: '', result: map, todos: {AI 연결: 1, 컷신 연결: 1, 스테이지3 진입: 1, 끝 연출: 0}}
+  build: {code: GP-3, name: 데모 빌드, owner: leo, kind: must, note: '금 정오에 작업 마감, 금 오후는 빌드가 사람 없이 돈다', result: build, todos: {정오에 작업 마감: 0, 빌드 묶기: 1, 설치 확인: 1, 퍼블리셔에게 전달: 0}}
+  save: {code: SV-1, name: 저장 기능, owner: sam, kind: must, note: '', result: server, todos: {저장: 1, 불러오기: 0, 오류 처리: 0}}
+  deploy: {code: SV-2, name: 서버 배포, owner: sam, kind: must, note: '목 오전 자동 확인은 사람 없이 돈다. 문제가 나오면 그 칸에 대응해야 한다', result: server, todos: {서버 설정: 1, 올리기: 1, 자동 확인: 0, 주소 공유: 0}}
+  stage3: {code: LV-1, name: 스테이지3 배치, owner: ben, kind: must, note: '', result: map, todos: {지형: 1, 적: 1, 장애물: 1, 보스 방 입구: 0, 난이도: 0}}
+  menu: {code: UI-1, name: 메뉴 화면, owner: ben, kind: optional, note: 데모에 없어도 된다, result: menuui, todos: {시작 메뉴: 1, 일시정지 메뉴: 1, 설정 메뉴: 2}}
+  stage_test: {code: QA-1, name: 스테이지 테스트, owner: zoe, kind: must, note: '', result: test, todos: {스테이지 1: 1, 스테이지 2: 1, 스테이지 3: 1, 재확인: 0}}
+  autotest: {code: QA-2, name: 자동 테스트, owner: zoe, kind: must, note: '목 오전에 사람 없이 돈다. 결과는 다음 반나절에 나온다', result: test, todos: {저장: 0, 스테이지: 0, 보스전: 0}}
+  integ: {code: QA-3, name: 통합 테스트, owner: zoe, kind: must, note: '', result: test, todos: {처음 실행: 1, 이어 하기: 1, 보스전: 1, 빌드 확인: 0}}
+# 이슈: 새로 필수가 된 업무. 아직 누구의 칸에도 없다.
+issue:
+  text: 퍼블리셔 요청으로 랭킹이 선택에서 필수로 바뀌었다. 금요일 정오 빌드에 넣어야 한다.
+  task:
+    id: rank
+    code: SV-3
+    name: 랭킹
+    owner: sam
+    result: rankui
+    todos:
+      - {id: rank_server, code: SV-3, name: 랭킹 서버, slots: 1, can_do: [sam]}
+      - {id: rank_ui, code: UI-2, name: 랭킹 화면, slots: 2, can_do: [sam, ben], finishes_after: rank_server}   # 화면은 먼저 시작해도 되지만 마지막 칸은 서버가 끝난 뒤(연결)
+    # 되는 답이 하나도 없을 때만 쓰는 범위 줄이기
+    reduce: {todo: rank_ui, slots: 1, drops: [내 순위 강조, 친구 비교], demo_effect: 랭킹은 상위 10명 목록만 보여 줘요}
+# 랭킹과 이어진 업무 (보드 데이터)
+links:
+  leo:
+    task: build
+    relation: 랭킹이 이 업무의 '정오에 작업 마감' 전에 끝나야 데모 빌드에 들어간다
+  zoe:
+    task: autotest
+    relation: 데모 빌드 전에 랭킹이 제대로 도는지 확인해야 한다
+    ways:
+      - {id: test_auto, title: 자동 테스트에 넣기, way: '자동 테스트(목 오전, 사람 없이 돎)에 랭킹을 추가', my_slots: 0, tradeoff: 제 시간은 안 들지만 결과가 금 오전에야 나온다, concern: 결과가 금 오전에야 나와요, deferred: []}
+      - {id: test_manual, title: Zoe가 직접 확인하기, way: 금 오전에 Zoe가 직접 확인, my_slots: 1, tradeoff: 통합 테스트가 반나절 줄어든다, concern: null, deferred: [통합 테스트의 반나절]}
+# 결정 뒤 두 번째 사건: 목 오전에 Sam의 배포 자동 확인에서 오류. 그 칸은 배포 대응으로 꽉 찬다.
+# 업무 문서의 첨부 파일. img가 있으면 front/goal_assets/ 의 그림을 미리보기로 쓴다 (없으면 파일 아이콘).
+files:
+  cutscene:
+    - {name: boss_cutscene_v3.blend, size: 412 MB, when: 화 오전, img: A1_render.jpg, cap: 렌더 미리보기}
+    - {name: boss_rig_v2.fbx, size: 38 MB, when: 월 오후, img: A1_rig.jpg, cap: 보스 리깅}
+    - {name: cutscene_storyboard.pdf, size: 6.1 MB, when: 지난주 금}
+  fx:
+    - {name: fx_hit_explosion.unitypackage, size: 12 MB, when: 월 오후}
+  boss_ai:
+    - {name: boss_ai_patterns.md, size: 8 KB, when: 화 오전}
+    - {name: boss_behavior_tree.png, size: 1.2 MB, when: 화 오전, img: G1_tree.jpg, cap: 보스 행동 트리}
+  boss_link:
+    - {name: BossFight.unity, size: 54 MB, when: 월 오후}
+  build:
+    - {name: demo_build_checklist.md, size: 4 KB, when: 월 오전}
+    - {name: build_settings.json, size: 2 KB, when: 월 오전}
+  save:
+    - {name: save_schema.json, size: 3 KB, when: 월 오후}
+  deploy:
+    - {name: deploy_pipeline.yml, size: 5 KB, when: 화 오전}
+    - {name: server_dashboard.png, size: 860 KB, when: 화 오전, img: S2_dashboard.jpg, cap: 서버 상태}
+  stage3:
+    - {name: Stage3_layout.unity, size: 71 MB, when: 화 오전}
+    - {name: stage3_topdown.png, size: 2.4 MB, when: 화 오전, img: B1_topdown.jpg, cap: 스테이지3 배치도}
+  menu:
+    - {name: menu_ui_v2.fig, size: 18 MB, when: 월 오후, img: B2_menu.jpg, cap: 메뉴 시안}
+  stage_test:
+    - {name: stage_test_cases.xlsx, size: 140 KB, when: 화 오전}
+    - {name: bug_list.csv, size: 22 KB, when: 화 오전}
+  autotest:
+    - {name: autotest_suite.yaml, size: 6 KB, when: 월 오후}
+  integ:
+    - {name: integration_checklist.xlsx, size: 96 KB, when: 월 오전}
+  rank:
+    - {name: leaderboard_ui_wireframe.png, size: 640 KB, when: 지난주 금, img: S3_leaderboard.jpg, cap: 랭킹 화면 시안}
+    - {name: leaderboard_api.md, size: 5 KB, when: 지난주 금}
+# 채널에 붙는 파일: 메일 대신 채널로 온 요청과 보고
+request:
+  from: 퍼블리셔
+  via: 메일 연동
+  issue: 142
+  subject: 금요일 데모 빌드 필수 항목 변경
+  sender: 퍼블리셔 담당 PM
+  text: 금요일 데모에 랭킹을 꼭 넣어 주세요. 이번 빌드의 필수 조건이에요.
+  files:
+    - {name: publisher_demo_requirements.pdf, size: 1.8 MB, when: 화 오후}
+event:
+  who: sam
+  slot: thu_am
+  task: deploy
+  label: 배포 대응
+  text: 목 오전 · 서버 배포 자동 확인에서 오류가 나왔어요. Sam은 오전 내내 대응해야 해요.
+  files:
+    - {name: deploy_autocheck_thu_am.log, size: 210 KB, when: 목 오전}
+# 영어 표시: 같은 문자열을 통째로 바꾼다 (id는 그대로).
+en:
+  랭킹을 금요일 데모에 넣기: Get the leaderboard into Friday's demo
+  스프린트 12: Sprint 12
+  금 정오 데모 빌드 · 스테이지 1~3 + 보스전: Fri noon demo build · Stages 1–3 + boss fight
+  화 오후: Tue PM
+  화 오전: Tue AM
+  월 오전: Mon AM
+  월 오후: Mon PM
+  지난주 금: Last Fri
+  렌더 미리보기: Render preview
+  보스 리깅: Boss rig
+  보스 행동 트리: Boss behavior tree
+  서버 상태: Server status
+  스테이지3 배치도: Stage 3 layout map
+  메뉴 시안: Menu mockup
+  랭킹 화면 시안: Leaderboard mockup
+  퍼블리셔: Publisher
+  메일 연동: Mail bot
+  금요일 데모 빌드 필수 항목 변경: Friday demo build — must-have change
+  퍼블리셔 담당 PM: Publisher PM
+  금요일 데모에 랭킹을 꼭 넣어 주세요. 이번 빌드의 필수 조건이에요.: The leaderboard has to be in Friday's demo. It is a must-have for this build.
+  수 오전: Wed AM
+  수 오후: Wed PM
+  목 오전: Thu AM
+  목 오후: Thu PM
+  금 오전: Fri AM
+  금 오후: Fri PM
+  아트: Art
+  게임플레이: Gameplay
+  서버: Server
+  UI · 레벨: UI · Level
+  보스 컷신: Boss cutscene
+  이펙트 다듬기: FX polish
+  보스 AI: Boss AI
+  보스전 연결: Boss fight hookup
+  데모 빌드: Demo build
+  저장 기능: Save system
+  서버 배포: Server deploy
+  스테이지3 배치: Stage 3 layout
+  메뉴 화면: Menu screens
+  스테이지 테스트: Stage tests
+  자동 테스트: Auto tests
+  통합 테스트: Integration test
+  랭킹: Leaderboard
+  랭킹 서버: Leaderboard server
+  랭킹 화면: Leaderboard screen
+  렌더 2칸은 사람 없이 돈다: The two render slots run unattended
+  데모에 없어도 된다: Not needed for the demo
+  금 정오에 작업 마감, 금 오후는 빌드가 사람 없이 돈다: Work freezes Fri noon; the build runs unattended Fri PM
+  목 오전 자동 확인은 사람 없이 돈다. 문제가 나오면 그 칸에 대응해야 한다: The Thu AM auto-check runs unattended. If it fails, that slot goes to fixing it
+  목 오전에 사람 없이 돈다. 결과는 다음 반나절에 나온다: Runs unattended Thu AM. Results arrive the next half-day
+  콘티: Storyboard
+  키 동작: Key poses
+  중간 동작: In-betweens
+  렌더: Render
+  색 보정: Color grade
+  타격: Hit
+  폭발: Explosion
+  화면 흔들림: Screen shake
+  공격 패턴 3종: 3 attack patterns
+  단계 전환: Phase change
+  난이도 값: Difficulty values
+  AI 연결: AI hookup
+  컷신 연결: Cutscene hookup
+  스테이지3 진입: Stage 3 entry
+  끝 연출: Ending beat
+  정오에 작업 마감: Work freeze at noon
+  빌드 묶기: Bundle build
+  설치 확인: Install check
+  퍼블리셔에게 전달: Send to publisher
+  저장: Save
+  불러오기: Load
+  오류 처리: Error handling
+  서버 설정: Server config
+  올리기: Upload
+  자동 확인: Auto-check
+  주소 공유: Share URL
+  지형: Terrain
+  적: Enemies
+  장애물: Obstacles
+  보스 방 입구: Boss room entrance
+  난이도: Difficulty
+  시작 메뉴: Start menu
+  일시정지 메뉴: Pause menu
+  설정 메뉴: Settings menu
+  스테이지 1: Stage 1
+  스테이지 2: Stage 2
+  스테이지 3: Stage 3
+  재확인: Recheck
+  스테이지: Stages
+  보스전: Boss fight
+  처음 실행: First launch
+  이어 하기: Continue
+  빌드 확인: Build check
+  퍼블리셔 요청으로 랭킹이 선택에서 필수로 바뀌었다. 금요일 정오 빌드에 넣어야 한다.: The publisher made the leaderboard a must-have. It has to be in Friday's noon build.
+  내 순위 강조: My-rank highlight
+  친구 비교: Friend compare
+  랭킹은 상위 10명 목록만 보여 줘요: The leaderboard shows only the top-10 list
+  랭킹이 이 업무의 '정오에 작업 마감' 전에 끝나야 데모 빌드에 들어간다: The leaderboard must finish before this task's noon work freeze to make the demo build
+  데모 빌드 전에 랭킹이 제대로 도는지 확인해야 한다: The leaderboard has to be checked before the demo build
+  자동 테스트에 넣기: Add to auto tests
+  '자동 테스트(목 오전, 사람 없이 돎)에 랭킹을 추가': Add the leaderboard to the auto tests (Thu AM, unattended)
+  제 시간은 안 들지만 결과가 금 오전에야 나온다: Costs none of my time, but results only arrive Fri AM
+  결과가 금 오전에야 나와요: Results only arrive Fri AM
+  Zoe가 직접 확인하기: Zoe checks by hand
+  금 오전에 Zoe가 직접 확인: Zoe checks by hand on Fri AM
+  통합 테스트가 반나절 줄어든다: The integration test loses half a day
+  통합 테스트의 반나절: half a day of the integration test
+  배포 대응: Deploy fix
+  목 오전 · 서버 배포 자동 확인에서 오류가 나왔어요. Sam은 오전 내내 대응해야 해요.: Thu AM · The server deploy auto-check failed. Sam has to fix it all morning.

@@ -189,7 +189,8 @@
     document.getElementById('current-board').disabled=!preview;
     document.getElementById('previous-day').disabled=busy||!booted||active||!state||!state.can_previous_day;
     document.getElementById('next-day').disabled=busy||!booted||active||!state||state.now>=state.week_end;
-    var sendBlock=busy||!booted?'':active?t('진행 중인 협의가 끝나야 새 이슈를 보낼 수 있습니다.','Finish the current negotiation before sending a new issue.'):'';
+    var asking=state&&state.demo&&state.demo.composer==='questions';   // questions are not issues: never blocked by a negotiation
+    var sendBlock=busy||!booted?'':active&&!asking?(state&&state.demo&&state.demo.composer==='questions'?t('에이전트들이 협의하는 중이에요. 끝나면 물어볼 수 있어요.','The agents are negotiating. You can ask when they finish.'):t('진행 중인 협의가 끝나야 새 이슈를 보낼 수 있습니다.','Finish the current negotiation before sending a new issue.')):'';
     var sendBtn=document.querySelector('#form button');sendBtn.disabled=busy||!booted||!!sendBlock;sendBtn.title=sendBlock;
     help.textContent=sendBlock||helpText();help.classList.toggle('blocked',!!sendBlock);
     document.getElementById('reset').disabled=busy||!booted;
@@ -230,7 +231,7 @@
     var tps=state.demo.templates;el.classList.toggle('has-tpl',!!(tps&&tps.length));if(tps&&tps.length){var g=state.glossary_en||{};
       el.innerHTML='<span class="sl">'+E(t('문장 틀','Templates'))+'</span>'+tps.map(function(x){var tx=lang()==='en'&&g[x.text]?g[x.text]:x.text,tg=lang()==='en'&&g[x.tag]?g[x.tag]:x.tag;return '<button type="button" class="tpl" data-template="1" data-text="'+E(tx)+'" title="'+E(tx)+'">'+E(tg)+'</button>';}).join('')+
         '<span class="tpl-hint">'+E(t('[빈칸]을 고르면 선택지가 나와요 · Tab으로 다음 빈칸 · 보드에서 사람·업무를 끌어와도 돼요','Pick a [blank] to see its choices · Tab for the next one · or drag a person or task from the board'))+'</span>';return;}
-    var tl=state.demo.timeline,items=tl?tl.events.filter(function(e){return e.available;}).map(function(e){return {id:e.id,tag:t('오늘','Today'),title:e.title,text:e.text};}):(state.demo.issue_example?(function(){var ex=String(state.demo.issue_example);if(lang()==='en'&&englishCache.has(ex))ex=englishCache.get(ex);return [{id:'',tag:t('예시','Example'),title:ex.slice(0,46)+(ex.length>46?'…':''),text:ex}];})():[]);
+    var tl=state.demo.timeline,items=tl&&tl.posts?[]:tl?tl.events.filter(function(e){return e.available;}).map(function(e){return {id:e.id,tag:t('오늘','Today'),title:e.title,text:e.text};}):(state.demo.issue_example?(function(){var ex=String(state.demo.issue_example);if(lang()==='en'&&englishCache.has(ex))ex=englishCache.get(ex);return [{id:'',tag:t('예시','Example'),title:ex.slice(0,46)+(ex.length>46?'…':''),text:ex}];})():[]);
     el.innerHTML=items.length?'<span class="sl">'+E(t('예시','Try'))+'</span>'+items.map(function(x){return '<button type="button" data-sugg="'+E(x.id)+'" data-text="'+E(x.text)+'"><em>'+E(x.tag)+'</em>'+E(x.title.replace(/^[^·]*·\s*/,''))+'</button>';}).join(''):'';
   }
   /* ---------- fill-in templates: [blanks] in the composer ---------- */
@@ -263,6 +264,9 @@
     if(c.ref){window.PlanBeeApp.quote(c.ref[0],c.ref[1]);}
     else if(blankSelected()){var a=input.selectionStart;input.setRangeText(c.value,a,input.selectionEnd,'end');resizeInput();selectBlank(a+c.value.length);}
     paintPick();status();});
+  /* A click inside a [blank] selects the whole blank so its choices stay open (a bare caret used to hide them). */
+  input.addEventListener('click',function(){var a=input.selectionStart,m;if(a!==input.selectionEnd)return;BLANK.lastIndex=0;
+    while((m=BLANK.exec(input.value))){if(a>m.index&&a<m.index+m[0].length){input.setSelectionRange(m.index,m.index+m[0].length);break;}}BLANK.lastIndex=0;});
   ['click','keyup','focus','input'].forEach(function(ev){document.getElementById('form').addEventListener(ev,function(e){if(e.target===input)setTimeout(paintPick,0);},true);});
   function blankSelected(){var a=input.selectionStart,z=input.selectionEnd,v=input.value.slice(a,z);return z>a&&/^\[[^\]\n]{1,24}\]$/.test(v);}
   // a quoted person fills a [사람]/[person] blank, a task a [업무]/[task] blank: the selected one if it fits, else the first that fits
@@ -276,7 +280,7 @@
     else{setDraft(text);input.focus();resizeInput();}});
   function paintDailyIssues(){
     paintSugg();
-    var timeline=state.demo.timeline;daily.hidden=true;if(!timeline)return;
+    var timeline=state.demo.timeline;daily.hidden=true;if(!timeline||timeline.posts)return;
     var available=timeline.events.filter(function(e){return e.available;}),history=timeline.runs||[];
     daily.innerHTML='<summary>'+E(t('오늘 입력 가능한 이슈 '+available.length+'개 · 누적 협상 '+history.length+'회','Issues available today: '+available.length+' · negotiations: '+history.length))+'</summary><div class="daily-content">'+timeline.events.map(function(e){return '<div class="daily-row"><button type="button" class="btn sm" data-daily-issue="'+E(e.id)+'"'+(!e.available||busy?' disabled':'')+'>'+E(e.title)+'</button><small>'+E(e.available?t('예시만 입력 · 보내기를 눌러 실행','Insert example only · press Send to start'):e.reason)+'</small></div>';}).join('')+(history.length?'<details><summary>'+E(t('이전 협상 기록','Previous negotiations'))+'</summary>'+history.map(function(r){return '<p class="daily-history">#'+r.id+' · D'+r.day+' · '+E(r.status)+'<br>'+E(r.issue)+'</p>';}).join('')+'</details>':'')+'</div>';
   }
@@ -368,7 +372,7 @@
       if(key==='consent'||a==='AUTO_CONFIRM'){html+='<div class="consent-row"><b>'+E(label(who))+'</b>'+candChip(m.candidate_id)+badge(a==='NEEDS_INPUT'&&runtime.auto_confirm?['PM 선택 후 사전 응답','Pre-set reply after PM choice','t-cond']:a==='AUTO_CONFIRM'&&runtime.demo_force_agree&&/T6/.test(m.reason||'')?['시연용 동의 · 카드 판단 아님','Demo agreement · not a card decision','t-flat']:CONSENT[a])+'<span class="basis">'+E(t('근거: ','Basis: ')+conversationText(m.reason||'-'))+'</span></div>';return;}
       if(a==='PASS'){html+=sys(label(who)+' · '+t('추가 의견 없음','no further comment'));return;}
       var sp=SPEECH[a],pm=who==='pm';
-      var tag=sp?badge(sp):a==='ESTIMATE'?badge(['견적 변경','Re-estimate','t-cond']):a==='CONSTRAINT_REVIEW'?badge(['제약 검토','Constraint review','t-cond']):pm?badge([{SELECT:'선택',REJECT:'모두 반려',REVISE:'수정 요청',CLOSE:'확인'}[a]||a,{SELECT:'Chose',REJECT:'Rejected all',REVISE:'Revision',CLOSE:'Acknowledged'}[a]||a,'t-flat']):'';
+      var tag=sp?badge(sp):a==='ESTIMATE'?badge(['견적 변경','Re-estimate','t-cond']):a==='CONSTRAINT_REVIEW'?badge(['제약 검토','Constraint review','t-cond']):pm?badge([{SELECT:'선택',REJECT:'모두 반려',REVISE:'수정 요청',ASK:'질문',CLOSE:'확인'}[a]||a,{SELECT:'Chose',REJECT:'Rejected all',REVISE:'Revision',CLOSE:'Acknowledged'}[a]||a,'t-flat']):'';
       var text=msgText(m);
       html+='<div class="msg in"><div class="av '+(pm?'pm':'proxy')+'">'+E(label(who).slice(0,1))+'</div><div><div class="meta"><b>'+E(label(who))+(pm?'':' · Proxy')+'</b>'+tag+(m.recipient?'<small>→ '+E(label(m.recipient))+'</small>':'')+candChip(m.candidate_id)+'</div><p>'+E(text)+'</p></div></div>';
     });
@@ -591,7 +595,7 @@
       if(a==='CANDIDATES'){out.push(hiveMsg(t('검사를 통과한 계획 '+((r.generation||{}).feasible||'')+'개를 준비했어요. 이제 연결된 프록시가 각자 카드로 비교해요.','Prepared '+((r.generation||{}).feasible||'')+' plans that passed the checks. The linked proxies now compare them with their own cards.'),funnel(r.generation,r.shortlist,r.final_candidates)));return;}
       if(a==='APPLIED'||a==='DISCUSSION_STABLE'||a==='DEMO_AUTO_CONSENT')return;
       if(a==='AUTO_CONFIRM'){out.push(proxyMsg(who,'<span class="rt t-ok">'+E(t('사전 응답(카드 규칙)','Pre-set reply (card rule)'))+'</span>',msgText(m)));return;}
-      if(who==='pm'){var tag={SELECT:['선택','Chose'],REJECT:['모두 반려','Rejected all'],REVISE:['수정 요청','Revision'],CLOSE:['확인','Acknowledged'],RULE_GRANTED:['규칙 허락','Rule granted'],REVERT:['되돌림','Reverted'],STOP:['중단','Stopped']}[a]||[a,a];
+      if(who==='pm'){var tag={SELECT:['선택','Chose'],REJECT:['모두 반려','Rejected all'],REVISE:['수정 요청','Revision'],ASK:['질문','Question'],CLOSE:['확인','Acknowledged'],RULE_GRANTED:['규칙 허락','Rule granted'],REVERT:['되돌림','Reverted'],STOP:['중단','Stopped']}[a]||[a,a];
         out.push('<div class="msg in">'+av('pm')+'<div><div class="meta"><b>'+E(pname('pm'))+'</b><span class="rt t-flat">'+E(t(tag[0],tag[1]))+'</span></div><p>'+E(a==='SELECT'&&m.candidate_id?candLabel(r,m.candidate_id)+' · '+planHeadline(r,candOf(r,m.candidate_id)):msgText(m))+'</p></div></div>');return;}
       if(a==='PM_OPTIONS'&&cur&&r.status==='awaiting_pm_selection')return;
       out.push(hiveMsg(hiveText(m)));});
@@ -623,6 +627,25 @@
       (isLive(r)?'<p class="src">'+E(t('실제 LLM 응답을 기다리고 있어요. 한 단계에 10–40초 걸릴 수 있어요.','Waiting for the live model. A step can take 10–40 seconds.'))+'</p>':'')+'</div></div>';}
   setInterval(function(){feed.querySelectorAll('.wsec[data-since]').forEach(function(x){x.textContent=Math.floor((Date.now()-Number(x.dataset.since))/1000)+t('초','s');});},1000);
   var pendingIssue=null;   // shown at once when the PM sends, before the server answers
+  /* ---------- teammates' dated reports, posted in the channel ---------- */
+  function postsOn(){return !!(state&&state.demo.timeline&&state.demo.timeline.posts);}
+  function openReports(){return postsOn()?state.demo.timeline.events.filter(function(e){return e.available&&(e.change||e.post);}):[];}
+  function reportText(e){var g=state.glossary_en||{};return lang()==='en'&&g[e.text]?g[e.text]:e.text;}
+  function reportsHTML(){
+    return openReports().map(function(e){var day=String(e.title||'').split(' · ')[0];
+      return '<div class="msg in pb-report">'+av(e.owner)+'<div><div class="meta"><b>'+E(pname(e.owner))+'</b><span class="rt">'+E(t('보고','Report'))+'</span><small>'+E(lang()==='en'?'':day)+'</small></div><p>'+E(reportText(e))+'</p><div class="cacts"><button type="button" class="btn sm go" data-report="'+E(e.id)+'">'+E(t('영향 보기','See the impact'))+'</button></div></div></div>';}).join('');}
+  function openReport(id){
+    var e=openReports().find(function(x){return x.id===id;});if(!e)return;
+    if(window.PlanBeeSession)window.PlanBeeSession.log('report_open',{event:id,who:e.owner});
+    act(async function(){
+      pendingIssue={who:e.owner,text:reportText(e)};paint();
+      run=await api('/candidate-runs',{timeline_event_id:id,issue:e.text,settings:{demo_auto_consent:false},language:lang()},{role:'pm'});
+      pendingIssue=null;preview=null;await refresh(false);automatic=run.status==='running';}).then(loop);}
+  var pendingQuestion=null;
+  function qaHTML(q){
+    return '<div class="msg in pb-qa">'+av('pm')+'<div><div class="meta"><b>'+E(pname('pm'))+'</b><span class="rt">'+E(t('질문','Question'))+'</span></div><p>'+E(conversationText(String(q.question).split('\n\n')[0]))+'</p></div></div>'+
+      (q.answer!==undefined?hiveMsg(lang()==='en'&&q.answer_en?q.answer_en:q.answer):'<div class="msg in pb-working">'+av('','hive')+'<div><div class="meta"><b>Hive</b></div><div class="wk"><span class="spin" aria-hidden="true"></span><span class="wt">'+E(t('답을 찾는 중','Looking up the answer'))+'</span></div></div></div>');}
+  function qaAfter(id){return ((state&&state.demo&&state.demo.qa)||[]).filter(function(q){return (q.after_run||null)===id;}).map(qaHTML).join('');}
   function pendingThread(){
     if(!pendingIssue)return '';
     return '<div class="msg in pb-root">'+av(pendingIssue.who)+'<div><div class="meta"><b>'+E(pname(pendingIssue.who))+'</b></div><p>'+E(pendingIssue.text)+'</p><div class="thread"><div class="tmsgs">'+workingLine(null)+'</div></div></div></div>';}
@@ -639,11 +662,17 @@
     var open=new Set(Array.from(feed.querySelectorAll('details[open][data-open]')).map(function(n){return n.dataset.open;}));var atEnd=feed.scrollHeight-feed.scrollTop-feed.clientHeight<90,scroll=feed.scrollTop;
     if(!booted){feed.innerHTML='<div class="backend-empty">'+E(t('서버에 연결하는 중입니다… 처음 접속이면 서버가 깨어나는 데 1분 정도 걸릴 수 있어요.','Connecting… On a first visit the server may take about a minute to wake up.'))+'</div>';return;}
     var list=runHistory.filter(function(r){return !run||r.id!==run.id;}).slice().reverse();
-    var html=list.map(function(r){return threadHTML2(r,false);}).join('');
-    if(run)html+=threadHTML2(run,true);
+    var shownIds=list.map(function(r){return r.id;}).concat(run?[run.id]:[]);
+    var html=(shownIds.length?qaAfter(null):'')+list.map(function(r){return threadHTML2(r,false)+qaAfter(r.id);}).join('');
+    if(run)html+=threadHTML2(run,true)+qaAfter(run.id);
+    // questions asked before any thread sit under the reports; ones whose thread is gone go last
+    var tail=((state&&state.demo&&state.demo.qa)||[]).filter(function(q){return q.after_run&&shownIds.indexOf(q.after_run)<0;}).map(qaHTML).join('')+(shownIds.length?'':qaAfter(null))+(pendingQuestion?qaHTML({question:pendingQuestion}):'');
+    // A finished run stays on screen; the next teammate report is posted under it.
+    if(run&&!pendingIssue&&postsOn()&&run.status==='done')html+=reportsHTML();
     if(pendingIssue)html+=pendingThread();
+    else if(!run&&postsOn())html+=reportsHTML()+'<div class="pb-empty"><div class="pe-h"><span class="av hive" aria-hidden="true"></span><div><b>'+E(openReports().length?t('팀원 보고가 올라왔어요','A teammate posted a report'):t('새 보고를 기다리는 중','Waiting for a new report'))+'</b><p>'+E(openReports().length?t('보고의 ‘영향 보기’를 누르면 Hive와 프록시가 계획을 찾아요.','Press “See the impact” on a report and Hive and the proxies look for plans.'):t('팀원의 보고가 오면 여기에 올라와요. ‘다음 날 ›’로 하루를 넘기거나, 아래 문장 틀로 팀에 요청하거나 질문해 보세요.','Teammates’ reports appear here. Move to the next day with “Next day ›”, or use a template below to ask the team.'))+'</p></div></div><ol class="pe-steps">'+[[t('팀원 보고','Report'),t('채널에 올라온 변경','A teammate’s change')],[t('Hive 검사','Hive check'),t('마감·순서·역할 규칙','Deadline, order, role rules')],[t('프록시 토론','Proxy discussion'),t('관련된 팀원 프록시가 의견을 냄','Proxies of the people involved weigh in')],[t('PM 선택','PM choice'),t('계획 1~3개 중 결정','Pick from 1–3 plans')]].map(function(x,i){return '<li><i>'+(i+1)+'</i><b>'+E(x[0])+'</b><span>'+E(x[1])+'</span></li>';}).join('')+'</ol></div>';
     else if(!run)html+='<div class="pb-empty"><div class="pe-h"><span class="av hive" aria-hidden="true"></span><div><b>'+E(t('새 이슈를 기다리는 중','Waiting for a new issue'))+'</b><p>'+E(t('무엇이 바뀌었는지 자유롭게 적어 보내세요. 업무를 고르지 않아도 돼요.','Describe what changed in your own words. No need to pick a task.'))+'</p></div></div><ol class="pe-steps">'+[[t('이슈 보고','Report'),t('채팅에 변경 사항','What changed')],[t('Hive 검사','Hive check'),t('마감·순서·역할 규칙','Deadline, order, role rules')],[t('프록시 토론','Proxy discussion'),t('관련된 팀원 프록시가 의견을 냄','Proxies of the people involved weigh in')],[t('PM 선택','PM choice'),t('계획 1~3개 중 결정','Pick from 1–3 plans')]].map(function(x,i){return '<li><i>'+(i+1)+'</i><b>'+E(x[0])+'</b><span>'+E(x[1])+'</span></li>';}).join('')+'</ol></div>';
-    feed.innerHTML=html;
+    feed.innerHTML=html+tail;
     feed.querySelectorAll('details[data-open]').forEach(function(d){d.open=open.has(d.dataset.open);});
     feed.scrollTop=atEnd?feed.scrollHeight:scroll;
     translateConversation();
@@ -651,6 +680,7 @@
   feed.addEventListener('toggle',function(e){var d=e.target;if(d&&d.dataset&&d.dataset.openKey)openThreads[d.dataset.openKey]=d.open;},true);
   feed.addEventListener('change',function(e){var x=e.target;if(!x||x.type!=='radio'||!run)return;chosen[run.id]=x.value;var c=run.candidates.find(function(c){return c.id===x.value;});if(c){preview=c;V.render(state,c.board,true);}var b=feed.querySelector('[data-select]');if(b){b.dataset.select=x.value;b.disabled=busy;}status();});
   feed.addEventListener('click',function(e){
+    var rp=e.target.closest('[data-report]');if(rp){openReport(rp.dataset.report);e.stopPropagation();return;}
     if(e.target.closest('[data-stop-run]')){stopRun();e.stopPropagation();return;}
     if(e.target.closest('[data-revert-report]')){revertReport();e.stopPropagation();return;}
     var tb=e.target.closest('[data-tbar]');if(tb){var id=Number(tb.dataset.tbar),cur=run&&run.id===id;openThreads[id]=!(openThreads[id]!==undefined?openThreads[id]:cur);paint();e.stopPropagation();return;}
@@ -689,6 +719,12 @@
     var shownDemo=state&&state.demo&&state.demo.id;var latest=await api('/state');
     if((latest.demo&&latest.demo.id)!==shownDemo){refs=[];await refresh(true);throw new Error(t('시나리오가 변경되어 화면을 새로 고쳤습니다. 내용을 확인한 뒤 다시 보내 주세요.','The scenario changed. The screen was refreshed; review your issue and send again.'));}
     var original=datedDraft&&datedDraft.text===issue?datedDraft.source:issue;
+    var dated0=state.demo.timeline&&state.demo.timeline.events.find(function(e){return e.available&&e.text===original;});
+    if(state.demo.composer==='questions'&&!dated0){
+      // DPM5: a question is not an issue. No run, no thread; the plans and the board stay as they are.
+      input.value='';pendingQuestion=issue;paint();
+      try{await api('/ask',{question:issueWithRefs(issue),language:lang()});}finally{pendingQuestion=null;}
+      setDraft('');refs=[];await refresh(false);return;}
     var rep0=reporterFor(issue);pendingIssue={who:rep0==='pm'?'pm':rep0.slice(7),text:issue};input.value='';paint();
     var dated=state.demo.timeline&&state.demo.timeline.events.find(function(e){return e.available&&e.text===original;});
     run=await api('/candidate-runs',{timeline_event_id:dated?dated.id:null,issue:issueWithRefs(dated?dated.text:issue),settings:{demo_auto_consent:state.demo.id==='m4_t4_composite'},language:lang()},{role:reporterFor(issue)});
@@ -698,7 +734,7 @@
   document.getElementById('continue-run').onclick=function(){if(run&&run.status==='waiting_pm'&&runtime.demo_force_agree){act(async function(){run=await api('/runs/'+run.id+'/advance',{});await refresh(false);});return;}automatic=true;loop();};
   document.getElementById('pause-run').onclick=function(){automatic=false;status();};
   document.getElementById('current-board').onclick=function(){preview=null;if(state)V.render(state,null,false);status();};
-  document.getElementById('next-day').onclick=function(){act(async function(){var r=await api('/day/next',{});setDraft('');refs=[];preview=null;await refresh(false);V.toast(t('하루가 지났어요 · 완료: ','A day passed · finished: ')+(r.finished.join(', ')||t('없음','none')));});};
+  document.getElementById('next-day').onclick=function(){act(async function(){var r=await api('/day/next',{});setDraft('');refs=[];preview=null;await refresh(false);var rs=(r.reports||[]).map(function(x){return x.who;}).filter(Boolean);V.toast(t('하루가 지났어요 · 완료: ','A day passed · finished: ')+(r.finished.join(', ')||t('없음','none'))+(rs.length?t(' · 새 보고: ',' · new report: ')+rs.join(', '):''));if(window.PlanBeeSession)window.PlanBeeSession.log('day_next',{now:r.now,reports:(r.reports||[]).map(function(x){return x.id;})});});};
   document.getElementById('previous-day').onclick=function(){act(async function(){await api('/day/previous',{});setDraft('');refs=[];preview=null;await refresh(false);V.toast(t('이전 날로 돌아왔어요','Returned to the previous day'));});};
   document.getElementById('demo-select').onchange=function(e){
     var sel=e.target,chosen=sel.value,current=state&&state.demo&&state.demo.id;if(chosen===current)return;

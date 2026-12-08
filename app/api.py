@@ -18,7 +18,7 @@ from fastapi.responses import PlainTextResponse, FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator
 from sqlalchemy import select
 
-from . import hive, store, workflow, bundles, viewer
+from . import hive, store, workflow, bundles, viewer, session_log
 from .models import Ask, Confirmation, Message, Record, Rule, Run, Task
 from .policies import CardPolicy
 
@@ -568,7 +568,13 @@ def post_day_next(body: DayIn | None = None, db=Depends(get_db)):
     store.set_meta(db,"day_history",history)
     store.set_meta(db, "now", new)
     store.hive_say(db, f"하루가 지났어요. 완료 처리: {', '.join(finished) if finished else '없음'}")
-    return {"now": new, "finished": finished}
+    # Teammates' reports dated today appear in the channel.
+    from .timeline import describe
+    b = store.board(db); hive.schedule(b)
+    tl = describe(db, b) or {}
+    reports = [dict(id=e["id"], who=e.get("reporter_name"), title=e["title"]) for e in tl.get("events", [])
+               if e["available"] and (e.get("change") or e.get("post")) and abs(e["day_from"] - new) < 0.5]
+    return {"now": new, "finished": finished, "reports": reports}
 
 
 @app.get("/demos", summary="고를 수 있는 데모와 지금 데모")
@@ -675,8 +681,172 @@ def post_undo(db=Depends(get_db)):
 
 @app.post("/reset", summary="처음부터: 시드 데이터로 다시 채움")
 def post_reset(db=Depends(get_db)):
+    session_log.before_reset(db)
     store.reset(db)
     return store.state_json(db)
+
+
+# ── DPM5 사용자 세션 로그 ─────────────────────────────────────────────
+def _usage_now():
+    try:
+        return get_llm_usage()
+    except Exception as exc:  # the log must not fail because the credit lookup did
+        return {"error": str(exc)[:200]}
+
+
+class SessionIn(BaseModel):
+    participant: str = Field(min_length=1, max_length=40)
+    note: str = Field(default="", max_length=400)
+    reset: bool = False      # put the board back to the seed before the new participant starts
+
+
+class UiEvent(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    type: str = Field(min_length=1, max_length=40)
+    source: Literal["ui", "tutorial"] = "ui"
+    at: str | None = Field(default=None, max_length=40)       # the browser's clock
+    run_id: int | None = None
+    data: dict = Field(default_factory=dict)
+
+
+class UiEventsIn(BaseModel):
+    events: list[UiEvent] = Field(min_length=1, max_length=200)
+
+
+@app.get("/session", summary="지금 열린 사용자 세션(auto=참가자 없음)과 기록된 이벤트 수, 지난 세션 목록")
+def get_session():
+    s = session_log.current()
+    return dict(session=s, events=len(session_log.events()), sessions=session_log.sessions())
+
+
+class SessionEndIn(BaseModel):
+    reset: bool = True
+
+
+@app.post("/session/end", summary="세션 끝내기: 참가자 폴더에 JSON·CSV를 저장하고 닫음")
+def post_session_end(body: SessionEndIn = SessionEndIn(), db=Depends(get_db)):
+    result = session_log.end(db, usage=_usage_now())
+    if body.reset:
+        store.reset(db)   # the ended participant's runs are already in their folder
+    return result
+
+
+@app.post("/session/start", summary="새 참가자 세션을 연다 (이전 세션 파일은 그대로 남음)")
+def post_session_start(body: SessionIn, db=Depends(get_db)):
+    # The previous participant's session is ended first (its files written), so two people never share a folder.
+    previous = session_log.current()
+    if previous.get("auto"):
+        session_log.archive(db)
+        previous = None
+    else:
+        session_log.end(db, usage=_usage_now())
+    if body.reset:
+        store.reset(db)
+    s = session_log.start(body.participant, body.note, demo=store.DEMO, usage=_usage_now())
+    return {**s, "previous": previous and previous["id"]}
+
+
+@app.post("/session/events", summary="화면에서 일어난 조작을 세션 로그에 붙인다")
+def post_session_events(body: UiEventsIn):
+    for e in body.events:
+        data = dict(e.data)
+        text = __import__("json").dumps(data, ensure_ascii=False, default=str)
+        if len(text) > 8000:     # one event never swamps the file
+            data = {"truncated": text[:8000]}
+        # names log() uses itself must not come in as data (P1 12/4: ui_error carried 'source' → 500, error lost)
+        for k in ("source", "kind", "run_id", "at"):
+            if k in data:
+                data["data_" + k] = data.pop(k)
+        # screen events come in batches: keep the time they happened in the browser
+        session_log.log(e.source, e.type, run_id=e.run_id, at=session_log.client_time(e.at), **data)
+    return {"ok": True, "logged": len(body.events)}
+
+
+@app.get("/session/export", summary="세션 로그 내려받기: format=json|csv, id 를 주면 지난 세션")
+def get_session_export(format: Literal["json", "csv"] = "json", id: str | None = None, db=Depends(get_db)):
+    try:
+        data = session_log.export(db, usage=_usage_now() if not id else None, sid=id)
+    except FileNotFoundError:
+        raise HTTPException(404, "없는 세션")
+    name = f"planbee_session_{data['session']['id']}.{format}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+    if format == "csv":
+        return Response(session_log.to_csv(data), media_type="text/csv; charset=utf-8", headers=headers)
+    return Response(__import__("json").dumps(data, ensure_ascii=False, indent=1, default=str),
+                    media_type="application/json; charset=utf-8", headers=headers)
+
+
+@app.get("/session/list", summary="세션 목록: 참가자 · 시각 · 보고 수 · 실패 (auto=1 이면 참가자 없는 기록, trash=1 이면 휴지통)")
+def get_session_list(auto: bool = False, trash: bool = False):
+    return session_log.list_sessions(include_auto=auto, trash=trash)
+
+
+class SessionEditIn(BaseModel):
+    participant: str | None = Field(default=None, min_length=1, max_length=40)
+    note: str | None = Field(default=None, max_length=400)
+    excluded: bool | None = None
+
+
+def _session_call(fn):
+    try:
+        return fn()
+    except FileNotFoundError:
+        raise HTTPException(404, "없는 세션")
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post("/session/{sid}/edit", summary="참가자 번호 · 메모 고치기, 집계에서 빼기(excluded)")
+def post_session_edit(sid: str, body: SessionEditIn):
+    return _session_call(lambda: session_log.update(sid, body.participant, body.note, body.excluded))
+
+
+@app.post("/session/{sid}/finish", summary="끝내지 않은 세션을 끝내고 폴더에 JSON·CSV 저장")
+def post_session_finish(sid: str, db=Depends(get_db)):
+    return _session_call(lambda: session_log.finish(db, sid))
+
+
+@app.post("/session/{sid}/trash", summary="세션 폴더를 runs/sessions/_trash/ 로 옮김 (복구 가능)")
+def post_session_trash(sid: str):
+    _session_call(lambda: session_log.trash(sid))
+    return {"ok": True}
+
+
+@app.post("/session/{sid}/restore", summary="휴지통의 세션을 되돌림")
+def post_session_restore(sid: str):
+    _session_call(lambda: session_log.restore(sid))
+    return {"ok": True}
+
+
+def _download(body, name: str, media: str):
+    return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@app.get("/session/all-reports.csv", summary="집계용: 모든 참가자 세션의 보고를 한 표로 (집계 제외·참가자 없음 빼고)")
+def get_all_reports_csv():
+    return _download(session_log.all_reports_csv(), f"planbee_all_reports_{session_log.now():%Y%m%d-%H%M}.csv", "text/csv; charset=utf-8")
+
+
+@app.get("/session/sessions.csv", summary="집계용: 세션마다 한 줄 요약")
+def get_sessions_csv():
+    return _download(session_log.sessions_csv(), f"planbee_sessions_{session_log.now():%Y%m%d-%H%M}.csv", "text/csv; charset=utf-8")
+
+
+@app.get("/session/all.zip", summary="참가자 세션 폴더 전체 + 요약 CSV 두 개")
+def get_sessions_zip():
+    return _download(session_log.zip_all(), f"planbee_sessions_{session_log.now():%Y%m%d-%H%M}.zip", "application/zip")
+
+
+@app.middleware("http")
+async def log_server_errors(request: Request, call_next):
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        session_log.log("server", "http_error", path=request.url.path, method=request.method, status=500, error=str(exc)[:300])
+        raise
+    if response.status_code >= 500:
+        session_log.log("server", "http_error", path=request.url.path, method=request.method, status=response.status_code)
+    return response
 
 
 # ── 화면 ──────────────────────────────────────────────────────────────
@@ -698,6 +868,8 @@ async def revalidate_front(request: Request, call_next):
     return response
 
 
+from .goal.api import router as goal_router
+app.include_router(goal_router)
 app.mount('/front', StaticFiles(directory=store.ROOT / 'front'), name='front')
 
 # web/index.html 을 같은 주소에서 내보낸다. API 경로를 모두 등록한 뒤에 붙여야 가리지 않는다.

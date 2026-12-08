@@ -1,0 +1,1055 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan Bee · 목표 변경</title>
+<link rel="icon" type="image/png" href="/front/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* 왼쪽 = 팀 채널(메시지 · 스레드), 오른쪽 = 스프린트 보드 / 토론 탭.
+   팀 데이터는 테두리 있는 필드 · 칩 · 막대(출처를 붙인다), Plan Bee 문구는 회색 라벨이나 육각 마크가 붙은 문장.
+   색: 배경 60 · 흰색 30 · 노랑 10. 노랑 = 바뀜 · 할 차례, 벽돌색 = 문제 · 연기. */
+:root{color-scheme:dark;--bg:#1a1814;--panel:#23201b;--ink:#ece6da;--soft:#cfc6b7;--muted:#a39a8c;--faint:#8a8172;--line:#3a352d;--line2:#2e2a23;--tile:#36312a;--chip:#2b2720;--dim:#5a5246;
+--honey:#e2a934;--honey-soft:#3d3113;--brick:#e08468;--brick-soft:#45251d;--paper:#ece6da;--paper-ink:#1a1814;--paper-soft:#3d382f;--paper-mute:#6b6457;
+--sans:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--spring:cubic-bezier(.3,1.4,.5,1)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14.5px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;min-width:1000px;display:flex;flex-direction:column}
+h1,h2,h3,p,ul,ol{margin:0;padding:0;list-style:none}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--honey);outline-offset:2px}
+.hex{display:inline-block;flex:none;background:var(--honey);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.mono{font-family:var(--mono)}
+.sr{position:absolute;left:-9999px}
+/* buttons */
+.btn{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--dim);background:none;font-size:13.5px;white-space:nowrap;transition:transform .15s var(--spring),border-color .15s,background .15s}
+.btn:hover:not(:disabled){border-color:var(--muted)}.btn:active:not(:disabled){transform:scale(.96)}
+.btn.hy{background:var(--honey);border-color:var(--honey);color:#1a1814;font-weight:600}
+.btn.lg{height:44px;padding:0 20px;font-size:14.5px}
+.btn:disabled{opacity:.45;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--bg)}
+.seg button{border:0;background:none;border-radius:999px;padding:4px 13px;font-size:13px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#23201b;font-weight:600}
+.lock{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:13px}
+/* top */
+.top{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top .brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.top .slash{color:var(--dim)}
+.top .crumb{display:flex;align-items:center;gap:6px;border:0;background:none;padding:4px 6px;border-radius:6px;font-size:14.5px}
+.top .sp{flex:1}
+.dday{font-size:13px;color:var(--brick);border:1px solid var(--brick);border-radius:999px;padding:3px 12px}
+/* 데모 단계: 지금 어디고 다음은 무엇인지 */
+.steps{display:flex;align-items:center;gap:6px;margin-left:14px;padding:4px 12px;border:1px dashed var(--dim);border-radius:999px;font-size:12.5px;color:var(--faint)}
+.steps li{display:flex;align-items:center;gap:6px}
+.steps li+li::before{content:"";width:12px;border-top:1px solid var(--dim)}
+.steps i{width:18px;height:18px;border-radius:50%;border:1px solid var(--dim);display:grid;place-items:center;font-style:normal;font-size:11px}
+.steps li.done{color:var(--muted)}.steps li.done i{background:var(--chip);border-color:var(--chip);color:var(--muted)}
+.steps li.cur{color:var(--ink);font-weight:600}.steps li.cur i{background:var(--ink);border-color:var(--ink);color:#1a1814}
+@media (max-width:1280px){.steps li:not(.cur) span{display:none}}
+.facts{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--soft)}
+.facts li{display:flex;gap:8px}.facts li::before{flex:none;width:14px;color:var(--muted)}
+.facts li.ok::before{content:"✓";color:var(--ink)}.facts li.chg::before{content:"•"}.facts li.warn::before{content:"!";color:var(--brick);font-weight:700}
+.recap{display:flex;flex-direction:column;gap:0;font-size:13.5px}
+.recap li{display:grid;grid-template-columns:18px 64px minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--line2)}
+.recap li::before{content:"✓";color:var(--ink)}.recap small{color:var(--muted);font-size:12.5px}
+.notice.ok{background:var(--panel)}.notice.end{background:var(--ink);color:#1a1814;font-weight:600}
+.notice.end .btn{border-color:#1a1814;color:#1a1814}
+/* layout */
+.app{flex:1;min-height:0;display:grid;grid-template-columns:420px minmax(0,1fr)}
+.chan{position:relative;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line)}
+.ch-h{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line)}
+.ch-h b{font-size:15px}.ch-h small{font-size:12.5px;color:var(--faint)}
+.ch-h .back{width:36px;height:36px;margin-left:-12px;border-radius:8px;border:0;background:none;display:grid;place-items:center}
+.ch-h .back:hover{background:var(--chip)}
+.feed{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;padding-bottom:12px;scroll-behavior:smooth}
+.daysep{display:flex;align-items:center;gap:10px;padding:14px 20px 4px;font-size:12px;color:var(--faint)}
+.daysep::before,.daysep::after{content:"";flex:1;border-top:1px solid var(--line)}
+.scen{margin:10px 20px;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px dashed var(--dim);border-radius:12px;color:var(--muted);font-size:13px}
+.scen b{font-family:var(--mono);font-size:11.5px;letter-spacing:.04em;color:var(--faint);font-weight:500}
+.scen span{flex:1}
+.msg{display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:12px;padding:10px 20px}
+.msg.in{animation:msgIn .45s ease-out both}
+@keyframes msgIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.msg .av{display:grid;place-items:start center}
+.msg .bd{display:flex;flex-direction:column;gap:7px;min-width:0}
+.msg .hd{display:flex;align-items:center;gap:7px;min-height:22px}.msg .hd b{font-size:14px}
+.tag{font-size:11.5px;font-weight:600;padding:0 6px;border-radius:4px;background:#322e27;color:var(--muted);line-height:18px}
+.time{font-size:12px;color:var(--faint)}
+.txt{font-size:14px;line-height:1.6}
+.txt.s{color:var(--soft)}
+.mention{color:var(--honey);font-weight:600}
+.appav{width:32px;height:32px;border-radius:8px;background:#322e27;display:grid;place-items:center}
+.pav{width:32px;height:32px;border-radius:50%;background:var(--ink);color:#1a1814;display:grid;place-items:center;font-weight:700;font-size:13px}
+.pav.me{background:var(--dim);color:var(--ink)}
+.quote{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.quote small{font-size:12.5px;color:var(--faint)}.quote b{font-size:14.5px}
+.file{display:flex;align-items:center;gap:8px;margin-top:2px;border:0;background:none;padding:0;text-align:left}
+.file i{width:28px;height:28px;border-radius:6px;background:#322e27;display:grid;place-items:center;font-family:var(--mono);font-style:normal;font-size:9.5px;color:var(--soft)}
+.file span{font-size:13px}.file small{font-size:12px;color:var(--faint)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:3px 9px;border-radius:6px;background:var(--chip);color:var(--soft);border:0}
+button.chip:hover{background:#353028}
+.chip .mono{font-size:11.5px;color:var(--ink);margin-right:4px}
+.status{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--honey-soft);color:var(--honey)}
+.status.ok{background:#2b2720;color:var(--soft)}
+.status.bad{background:var(--brick-soft);color:var(--brick)}
+.trow{align-self:stretch;display:flex;align-items:center;gap:10px;padding:7px 10px 7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);text-align:left}
+.trow:hover{border-color:var(--dim)}
+.trow b{font-size:13.5px;color:var(--honey)}.trow span{flex:1;font-size:12.5px;color:var(--faint)}
+.avs{display:flex;padding-left:6px}
+.avs i{width:22px;height:22px;margin-left:-6px;border-radius:50%;background:var(--ink);color:#1a1814;border:2px solid var(--panel);display:grid;place-items:center;font-weight:700;font-size:10.5px;font-style:normal}
+.rows{display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+.rows div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px}.rows dt{color:var(--muted)}
+.ok-l{display:flex;gap:6px;font-size:13.5px;color:var(--soft)}.ok-l::before{content:"✓";color:var(--honey)}
+/* thread replies */
+.post{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:10px;row-gap:6px;padding:12px 20px}
+.post.in{animation:postIn .9s ease-out both}
+@keyframes postIn{0%{opacity:0;transform:translateY(8px);background:var(--honey-soft)}30%{opacity:1;transform:none;background:var(--honey-soft)}100%{background:transparent}}
+.post .pa{grid-row:span 3;width:26px;height:26px;border-radius:50%;background:var(--ink);color:#1a1814;display:grid;place-items:center;font-weight:700;font-size:12px}
+.post .ph{display:flex;align-items:center;gap:7px;min-height:26px}.post .ph b{font-size:14px}
+.post p{font-size:14.5px;line-height:1.6}
+.post.dim p{color:var(--muted)}
+.post.sel{background:rgba(226,169,52,.06)}
+.st{font-size:12px;border-radius:999px;padding:1px 8px;color:var(--muted);border:1px solid var(--dim)}
+.st.solid{background:var(--ink);color:#1a1814;border-color:var(--ink);font-weight:600}
+.st.none{border-style:dashed}
+.thinking{display:flex;align-items:center;gap:10px;padding:12px 20px;color:var(--muted);font-size:13.5px}
+.dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:dot 1.2s ease-in-out infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes dot{0%,100%{opacity:.25}50%{opacity:1}}
+/* composer */
+.comp{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--line)}
+.comp .chips button{font-size:12.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--soft)}
+.comp .chips button:hover{border-color:var(--dim)}
+.comp form{display:flex;gap:8px}
+.comp input{flex:1;height:44px;border-radius:999px;border:1px solid var(--line);background:var(--bg);padding:0 18px;font-size:14px}
+.comp input::placeholder{color:var(--faint)}
+.comp .send{width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);display:grid;place-items:center}
+.comp .send:disabled{opacity:.4}
+/* 업무 · 프로필 패널: 오른쪽에서 열린다 */
+.side{position:absolute;top:52px;right:0;bottom:0;width:400px;z-index:30;background:var(--panel);border-left:1px solid var(--line);box-shadow:-18px 0 40px rgba(0,0,0,.35);display:flex;flex-direction:column;animation:sideIn .22s ease-out}
+@keyframes sideIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.side .sh{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px 0 20px;border-bottom:1px solid var(--line)}
+.side .sh small{font-size:12.5px;color:var(--faint)}.side .sh b{flex:1;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .x{width:36px;height:36px;border-radius:8px;border:0;background:none;display:grid;place-items:center}.side .x:hover{background:var(--chip)}
+.side .sbody{flex:1;min-height:0;overflow-y:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:18px}
+.side h3{font-size:12.5px;color:var(--muted);font-weight:500;margin-bottom:8px}
+.side .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.todo{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line2);font-size:14px}
+.todo span{flex:1}.todo small{font-size:12.5px;color:var(--muted)}.todo .bad{color:var(--brick)}
+.week{display:flex;gap:3px}.week i{flex:1;height:16px;border-radius:3px;background:var(--tile)}
+.week i.free{background:var(--ink)}.week i.wait{background:repeating-linear-gradient(135deg,#2a2620 0 4px,#4a443a 4px 8px)}.week i.past{opacity:.4}
+.weekl{display:flex;margin-top:4px}.weekl span{flex:1;font-size:11.5px;color:var(--faint);text-align:center}
+/* main */
+.main{position:relative;display:flex;flex-direction:column;min-height:0}
+.tabs{height:52px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tabs .sp{flex:1}
+.legend{display:flex;align-items:center;gap:14px;font-size:12.5px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:6px}.legend i{width:14px;height:10px;border-radius:3px}
+.live{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}.live i{width:8px;height:8px;border-radius:50%;background:var(--brick)}
+.pane{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;padding:18px 24px 20px;overflow-y:auto;overflow-x:hidden}
+.goal{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.goal .lb{font-size:12.5px;color:var(--muted)}
+.field{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.field span{font-size:14px}.field small{font-size:12px;color:var(--faint)}
+.prop{display:flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:999px;border:1px dashed var(--honey);font-size:13px;color:var(--honey)}
+.prop small{color:var(--muted);font-size:13px}
+.prop.done{border-style:solid}
+.notice{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;background:var(--panel);font-size:14px;color:var(--soft)}
+.notice.bad{background:var(--brick-soft);color:var(--ink)}
+/* board */
+.board{position:relative;flex:none}
+.bh{position:relative;height:48px}
+.bday{position:absolute;top:0;height:48px;padding:4px 10px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.bday b{font-size:13.5px}.bday.today b{color:var(--brick)}
+.bday .hs{display:flex}.bday .hs span{font-size:12px;color:var(--muted)}
+.brow{position:relative;border-top:1px solid var(--line2)}
+.brow.rank{background:rgba(226,169,52,.04)}
+.who{position:absolute;left:0;top:0;bottom:0;display:flex;align-items:center;gap:9px;padding-left:4px;border:0;background:none;text-align:left}
+.who .pa{width:26px;height:26px;flex:none;border-radius:50%;background:var(--ink);color:#1a1814;display:grid;place-items:center;font-weight:700;font-size:12px}
+.who .nm{display:flex;flex-direction:column;gap:0;min-width:0;white-space:nowrap}
+.who .nm b{font-size:14px;line-height:1.3}.who .nm small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.who .fr{font-size:12px;color:var(--faint)}.who .fr.y{color:var(--ink)}
+.gl{position:absolute;top:48px;bottom:0;border-left:1px solid #26231e}.gl.am{border-color:var(--line)}
+.bar{position:absolute;box-sizing:border-box;border-radius:8px;padding:7px 10px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;border:0;text-align:left;background:var(--tile);color:var(--ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:filter .15s}
+.bar:hover{filter:brightness(1.12)}
+.bar .t1{display:flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}
+.bar .t1 .mono{font-size:11.5px;opacity:.75}.bar .t1 b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis}
+.bar{align-self:center}
+.bar .t2{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar.wait{background:repeating-linear-gradient(135deg,#2a2620 0 6px,#322e27 6px 12px);color:var(--muted)}
+.bar.optl{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.bar.new{background:var(--honey-soft);box-shadow:inset 0 0 0 1.5px var(--honey)}
+.bar.new .t2{color:var(--honey)}
+.bar.ghost{background:rgba(26,24,20,.72);outline:1.5px dashed var(--honey);outline-offset:-2px;box-shadow:none;color:var(--honey)}
+.bar.ev{background:var(--brick-soft);box-shadow:inset 0 0 0 1.5px var(--brick)}
+.bar.ev .t2{color:var(--brick)}
+.bar.need{background:none;border:1.5px dashed var(--honey);justify-content:center;gap:4px;color:var(--honey)}
+.bar.past{opacity:.5}
+.bar .defer{color:var(--brick)}
+.bar.pulse{animation:barIn .8s ease-out}
+@keyframes barIn{0%{transform:scale(.96);box-shadow:0 0 0 4px rgba(226,169,52,.5)}100%{transform:none}}
+.rk{position:absolute;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.tline{position:absolute;top:0;border-left:2px solid var(--brick)}
+.dline{position:absolute;top:0;border-left:2px solid var(--ink)}
+.after{position:absolute;top:48px;background:rgba(26,24,20,.55)}
+.ttint{position:absolute;top:48px;background:rgba(224,132,104,.05)}
+.dlab{position:absolute;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--ink);color:#1a1814;white-space:nowrap}
+.alab{position:absolute;top:6px;font-size:12px;color:var(--muted)}
+/* compare */
+.cmp{display:flex;flex-direction:column;gap:12px}
+.cmp .q{display:flex;align-items:center;gap:10px;font-size:15px}.cmp .q small{font-size:12.5px;color:var(--muted)}
+.opts{display:flex;gap:12px}
+.opt{flex:1;text-align:left;display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:0;border-radius:14px;background:var(--panel);box-shadow:0 0 0 1px var(--line);transition:box-shadow .15s,background .15s}
+.opt:hover{box-shadow:0 0 0 1px var(--dim)}
+.opt[aria-pressed=true]{background:#2a2418;box-shadow:0 0 0 1.5px var(--honey)}
+.opt .oh{display:flex;align-items:center;gap:8px}.opt .oh b{font-size:15px}
+.radio{width:16px;height:16px;flex:none;border-radius:50%;border:1.5px solid var(--dim)}
+.opt[aria-pressed=true] .radio{border:5px solid var(--honey)}
+.opt .on{margin-left:auto;font-size:12.5px;color:var(--honey)}
+.opt .ot{font-size:13.5px;color:var(--soft)}
+.opt .rows{font-size:13px}.opt .rows dd{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cfoot{position:sticky;bottom:-20px;z-index:5;display:flex;align-items:center;gap:12px;padding:12px 0 14px;background:linear-gradient(transparent,var(--bg) 30%)}.cfoot span{flex:1;font-size:13px;color:var(--muted)}
+.eff{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.eff section{padding:14px 16px;border-radius:14px;background:var(--panel);display:flex;flex-direction:column;gap:8px}
+.eff h3{font-size:12.5px;color:var(--muted);font-weight:500}
+.eff li{font-size:13.5px;line-height:1.5}
+.eff li b{font-weight:600}.eff li.new::before{content:"+ ";color:var(--honey)}.eff li.defer{color:var(--brick)}.eff li.defer::before{content:"− "}
+/* scene */
+.scene{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.scene .bar2{flex:none;display:flex;align-items:center;gap:10px;padding:14px 24px 10px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.stagewrap{flex:1;min-height:0;position:relative}
+.stage{position:absolute;left:50%;top:0;width:980px;height:750px;transform-origin:50% 0}
+.s-person{position:absolute;top:0;height:96px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:13px;border-radius:14px 14px 4px 4px;background:var(--panel);transition:box-shadow .3s,opacity .3s}
+.s-person.on{box-shadow:0 0 0 1.5px var(--ink)}
+.s-person.off{opacity:.4}
+.s-person .r1{display:flex;align-items:center;gap:9px;min-width:0}
+.s-person .r1 i{width:30px;height:30px;flex:none;border-radius:50%;background:var(--ink);color:#1a1814;display:grid;place-items:center;font-weight:700;font-size:13.5px;font-style:normal}
+.s-person .r1 span{display:flex;flex-direction:column;min-width:0}.s-person .r1 b{font-size:14.5px}
+.s-person .r1 small{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-person .r2{display:flex;align-items:center;gap:8px}.s-person .r2 i{flex:1;height:4px;border-radius:2px;background:var(--tile)}
+.s-person .r2 small{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.s-cav{position:absolute;top:96px;height:30px;border-radius:0 0 8px 8px;background:#0f0d0a;box-shadow:inset 0 6px 8px rgba(0,0,0,.5)}
+.s-drawer{position:absolute;z-index:3;top:96px;height:30px;border-radius:0 0 9px 9px;background:#2b2720;border:1px solid var(--line);border-top:0;display:grid;place-items:center;transition:transform .35s var(--spring)}
+.s-drawer::after{content:"";width:36px;height:4px;border-radius:2px;background:var(--honey);opacity:.85}
+.s-drawer.open{transform:translateY(22px)}
+.s-tether{position:absolute;top:136px;border-left:1.5px dashed var(--dim);transition:border-color .3s}
+.s-tether.on{border-color:var(--honey)}
+.s-table{position:absolute;left:0;top:280px;width:980px;height:460px;border-radius:36px;background:#26221c;box-shadow:inset 0 0 0 1.5px #4a4236,inset 0 24px 60px rgba(0,0,0,.25);overflow:hidden}
+.s-col{position:absolute;top:350px;height:370px;border-left:1px solid rgba(226,169,52,.12)}
+.s-seat{position:absolute;top:292px;width:40px;height:8px;border-radius:50%;background:#14120e}
+.s-bee{position:absolute;z-index:5;top:253px;width:50px;height:40px;will-change:transform}
+.s-bee .wing{transform-box:fill-box;transform-origin:50% 100%}
+.s-bee.fly .wing{animation:flap .1s ease-in-out infinite alternate}
+@keyframes flap{to{transform:scaleY(.3)}}
+.s-bee.rum svg{animation:rummage .8s ease-in-out infinite alternate}
+@keyframes rummage{from{transform:translate(-5px,2px) rotate(-7deg)}to{transform:translate(5px,-4px) rotate(5deg)}}
+.s-chip{position:absolute;z-index:6;top:299px;display:grid;justify-items:center}
+.s-chip>*{grid-area:1/1}
+.s-st{max-width:100%;display:flex;flex-wrap:wrap;justify-content:center;column-gap:5px;font-size:12.5px;line-height:1.35;text-align:center;padding:3px 10px;border-radius:12px;background:var(--bg);color:var(--ink);border:1px solid var(--dim);animation:pop .45s var(--spring)}
+.s-st.solid{background:var(--ink);color:#1a1814;border-color:var(--ink)}.s-st.none{color:var(--muted);border-style:dashed}
+.s-st span{font-weight:400}
+.s-dots{display:flex;gap:3px;padding:7px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.s-dots i{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:dot 1.2s ease-in-out infinite}.s-dots i:nth-child(2){animation-delay:.2s}.s-dots i:nth-child(3){animation-delay:.4s}
+@keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+.s-card{position:absolute;z-index:4;height:132px;box-sizing:border-box;overflow:hidden;text-align:left;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:0;border-radius:10px;background:var(--paper);color:var(--paper-ink);box-shadow:0 6px 14px rgba(0,0,0,.35);transition:filter .2s}
+.s-card:hover{filter:brightness(1.05)}
+.s-card.old{filter:brightness(.82)}
+.s-card .c1{display:flex;align-items:center;gap:7px;min-width:0}
+.s-card .code{flex:none;font-family:var(--mono);font-size:11.5px;font-weight:600;background:#1a1814;color:var(--ink);border-radius:4px;padding:1px 5px}
+.s-card .pi{width:20px;height:20px;flex:none;border-radius:50%;background:#1a1814;color:var(--ink);display:grid;place-items:center;font-weight:700;font-size:10.5px}
+.s-card .c1 b{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-card .q{font-size:13px;line-height:1.42;color:var(--paper-soft);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.s-card .ln{font-size:12.5px;line-height:1.35;color:var(--paper-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-card .wk{display:flex;gap:3px}.s-card .wk i{flex:1;height:14px;border-radius:3px;background:var(--dim)}
+.s-card .wk i.free{background:#1a1814}.s-card .wk i.wait{background:repeating-linear-gradient(135deg,#8a8172 0 4px,#ece6da 4px 8px)}
+.s-card .nt{font-size:12.5px;font-weight:600;color:var(--paper-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-card .c3{display:flex;align-items:center;gap:6px;margin-top:auto;min-width:0;font-size:12px;color:var(--paper-mute);white-space:nowrap}
+.s-card .c3 em{font-style:normal;overflow:hidden;text-overflow:ellipsis;padding:0 7px;border:1px solid #b3a994;border-radius:999px;color:var(--paper-soft)}
+.s-card.flash{animation:cflash 1.4s ease-in-out}
+@keyframes cflash{25%,75%{transform:translateY(-5px);box-shadow:0 0 0 3px var(--honey),0 10px 18px rgba(0,0,0,.4)}}
+.s-more{position:absolute;font-size:12px;color:var(--muted)}
+.s-bub{position:absolute;z-index:7;top:634px;width:560px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:16px;background:#0f0d0a;border:1px solid var(--dim);box-shadow:0 14px 30px rgba(0,0,0,.45)}
+.s-bub::before{content:"";position:absolute;left:var(--tx);top:-7px;width:12px;height:12px;background:#0f0d0a;border-left:1px solid var(--dim);border-top:1px solid var(--dim);transform:rotate(45deg)}
+.s-bub b{font-size:13px;color:var(--muted);font-weight:500}
+.s-bub span{font-size:15px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.s-seatbtn{position:absolute;z-index:6;top:300px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.s-seatbtn button{border-radius:999px;padding:4px 12px;font-size:12.5px;border:1px solid var(--dim);background:var(--bg);color:var(--muted)}
+.s-seatbtn button[aria-pressed=true]{background:var(--ink);color:#1a1814;border-color:var(--ink);font-weight:600}
+.s-seatbtn small{font-size:12px;color:var(--faint);text-align:center;line-height:1.35}
+.s-center{position:absolute;z-index:6;left:0;right:0;top:470px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.s-center p{font-size:14px;color:var(--soft)}
+.conds{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
+.cond{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+@media (max-width:1280px){.app{grid-template-columns:340px minmax(0,1fr)}.legend{display:none}.pane{padding:14px 16px 16px}.opts{flex-direction:column}.side{width:360px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<div class="app">
+  <aside class="chan" id="chan"></aside>
+  <section class="main">
+    <div class="tabs" id="tabs"></div>
+    <div class="pane" id="pane"></div>
+    <div class="scene" id="scene" hidden></div>
+    <div id="side"></div>
+  </section>
+</div>
+<script>
+/* ---------- 바탕 ---------- */
+let S = null;
+const U = {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, seen: new Set(), err: null, busy: false};
+const ORDER = ['mia', 'leo', 'sam', 'ben', 'zoe'];
+const ST0 = () => ({wait: true, reduce: false, must: [], prefer: 'fast'});
+const $ = s => document.querySelector(s);
+const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const t = (ko, en) => (S && S.lang === 'en') ? en : ko;
+const P = id => S.scenario.people[id];
+const people = () => ORDER.filter(p => S.scenario.people[p]);
+const recOf = p => (S.recommend || []).find(r => r.who === p) || {on: true, kind: 'none', why: ''};
+const slots = () => S.scenario.slots;
+const idx = id => slots().findIndex(s => s.id === id);
+const label = id => (slots().find(s => s.id === id) || {}).label || id;
+const issue = () => S.scenario.issue;
+const todoOf = id => (issue().todos || []).find(x => x.id === id) || {};
+const docOf = tid => (S.docs || {})[tid] || null;
+const codeOf = tid => (docOf(tid) || {}).code || '';
+const initial = p => esc(P(p).name[0]);
+const BEE = (w = 50, h = 40) => `<svg width="${w}" height="${h}" viewBox="0 0 48 40" aria-hidden="true"><ellipse class="wing" cx="15" cy="10" rx="8" ry="6" fill="#ece6da" opacity=".55"/><ellipse class="wing" cx="23" cy="9" rx="7" ry="5.5" fill="#ece6da" opacity=".55"/><path d="M3.5 24l-3.5 1.6 3.5 1.6z" fill="#e2a934"/><ellipse cx="18" cy="24" rx="15" ry="10" fill="#e2a934"/><path d="M12 15.5v17M19 14.5v19M26 15.8v16.4" stroke="#1a1814" stroke-width="3" stroke-linecap="round"/><path d="M38 16.5q2-6 6.5-7" stroke="#e2a934" stroke-width="1.4" fill="none" stroke-linecap="round"/><circle cx="35.5" cy="22" r="6.5" fill="#1a1814" stroke="#e2a934" stroke-width="1.5"/><circle cx="37.6" cy="20.6" r="1.6" fill="#ece6da"/></svg>`;
+const LOGO = '<svg width="26" height="20" viewBox="0 0 44 32" aria-hidden="true"><ellipse cx="18" cy="18" rx="15" ry="11" fill="#e2a934"/><path d="M12 8v20M19 7v22M26 9v18" stroke="#1a1814" stroke-width="3"/><circle cx="36" cy="16" r="6" fill="#1a1814" stroke="#e2a934" stroke-width="1.5"/></svg>';
+const HEX = (w, h) => `<span class="hex" style="width:${w}px;height:${h}px"></span>`;
+const ICON = {
+  mail: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#cfc6b7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+  pulse: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#cfc6b7" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+  back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ece6da" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  next: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a39a8c" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a39a8c" stroke-width="2.2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  send: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1a1814" stroke-width="2.2" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>',
+  lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a39a8c" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e2a934" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+};
+
+async function api(path, body) {
+  const r = await fetch('/goal/' + path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+async function load(q) {
+  S = await api('state' + (q || ''));
+  if (!U.inv) U.inv = people().filter(p => recOf(p).on);
+  if (!U.st) U.st = ST0();
+  render();
+}
+async function act(path, body, after) {
+  if (U.busy) return;
+  U.busy = true; U.err = null;
+  try { S = await api(path, body); if (after) after(); } catch (e) { U.err = e.message; }
+  U.busy = false; render();
+}
+
+/* 지금 화면의 토론: 사건 뒤 토론이 있으면 그것, 아니면 고른 시도 */
+const activeTalk = () => (S.event && S.event.talk) || S.talk;
+const decisions = () => (S.talk && S.talk.decisions) || [];
+function current() {
+  const g = (S.pending || [])[0];
+  if (!g) return null;
+  if (g === 'event') return S.event.decision;
+  return decisions().find(d => d.group === g) || null;
+}
+const locked = () => !!(S.talk || U.live || (S.attempts || []).length);
+const stanceCls = m => m.role === 'none' ? 'none' : (['doer', 'ack'].includes(m.role) && !/조건|cond/i.test(m.stance || '')) ? 'solid' : '';
+const mention = m => m.reply_to ? `<span class="mention">@${esc(P(m.reply_to).name)}</span> ` : '';
+function settingsChips(st, inv) {
+  const out = [st.wait ? t('자동 진행 시간 사용', 'Use unattended time') : t('자동 진행 시간 비움', 'Keep unattended time free'), st.reduce ? t('범위 줄인 제안 포함', 'Reduced scope allowed') : t('범위 유지', 'Keep scope')];
+  (st.must || []).forEach(m => out.push(t(`${P(m).name} 꼭 포함`, `${P(m).name} must join`)));
+  return out;
+}
+const resolved = () => !!(S && S.event && (!S.event.decision || S.event.choice));
+function stepNow() { if (U.closed) return 5; if (S.event) return 4; if (S.phase === 'done' && !U.live) return 3; if (S.talk || U.live || U.setup) return 2; return 1; }
+function rankWhere() {
+  const out = {};
+  Object.entries(S.lanes).forEach(([p, l]) => l.forEach(c => { if (c.task === issue().task) { const k = (todoOf(c.todo).code || '') + ' ' + (todoOf(c.todo).name || c.label); (out[k] = out[k] || {p, slots: []}).slots.push(label(c.slot)); } }));
+  return Object.entries(out).map(([k, v]) => `${k} · ${P(v.p).name} ${v.slots.join(', ')}`);
+}
+function eventFacts() {
+  const ev = S.event, i = idx(ev.slot), lane = S.lanes[ev.who] || [];
+  const next = lane.slice(i + 1).find(c => c.task === issue().task);
+  const lines = [`<li class="chg">${esc(t(`${P(ev.who).name} · ${label(ev.slot)}은 ${S.scenario.event.label}`, `${P(ev.who).name} · ${label(ev.slot)} goes to ${S.scenario.event.label}`))}</li>`];
+  rankWhere().forEach(x => lines.push(`<li class="ok">${esc(x)}</li>`));
+  if (next) lines.push(`<li class="warn">${esc(t(`대응이 길어지면 ${todoOf(next.todo).code || ''} ${todoOf(next.todo).name || next.label}(${label(next.slot)})이 밀려요`, `If the fix runs long, ${todoOf(next.todo).name || next.label} (${label(next.slot)}) slips`))}</li>`);
+  return {html: `<ul class="facts">${lines.join('')}</ul>`, next};
+}
+const notified = () => ((S.effects || {}).people || []).map(p => p.who);
+function render() {
+  if (!S) return;
+  document.documentElement.lang = S.lang;
+  drawTop(); drawChan(); drawTabs(); drawPane(); drawSide();
+}
+/* ---------- 위 막대 ---------- */
+function stepsHTML() {
+  const names = [t('목표 변경', 'Goal change'), t('토론', 'Talk'), t('확정', 'Decide'), esc(label(S.scenario.event ? S.scenario.event.slot : S.today)), t('끝', 'Done')], now = stepNow();
+  return `<ol class="steps" aria-label="${t('데모 단계', 'Demo steps')}">${names.map((n, i) => `<li class="${i + 1 < now ? 'done' : i + 1 === now ? 'cur' : ''}"${i + 1 === now ? ' aria-current="step"' : ''}><i>${i + 1 < now ? '✓' : i + 1}</i><span>${n}</span></li>`).join('')}</ol>`;
+}
+function drawTop() {
+  const lang = locked()
+    ? `<span class="lock" title="${t('언어는 시작할 때 정해요. 바꾸려면 처음부터', 'Language is set at the start. Use Start over to change it')}">${ICON.lock}${S.lang.toUpperCase()}</span>`
+    : `<div class="seg" role="group" aria-label="${t('언어', 'Language')}"><button type="button" aria-pressed="${S.lang === 'ko'}" data-lang="ko">KO</button><button type="button" aria-pressed="${S.lang === 'en'}" data-lang="en">EN</button></div>`;
+  $('#top').innerHTML = `<span class="brand">${LOGO}Plan Bee</span><span class="slash">/</span>
+    <button type="button" class="crumb">${esc(S.sprint.name)}${ICON.down}</button>${stepsHTML()}<span class="sp"></span>
+    <span class="dday">${t('마감', 'Due')} · ${esc(label(S.scenario.deadline))}</span>${lang}
+    <button type="button" class="btn" data-reset style="height:32px;font-size:13px">${t('처음부터', 'Start over')}</button>`;
+}
+
+/* ---------- 채널 ---------- */
+const appMsg = (key, av, name, time, body) => ({key, html: `<article class="msg">${`<span class="av">${av}</span>`}<div class="bd"><span class="hd"><b>${esc(name)}</b><span class="tag">${t('앱', 'App')}</span>${time ? `<span class="time">${esc(time)}</span>` : ''}</span>${body}</div></article>`});
+const beeMsg = (key, body, time) => appMsg(key, HEX(28, 32), 'Plan Bee', time, body);
+const meMsg = (key, text) => ({key, html: `<article class="msg"><span class="av"><span class="pav me">PM</span></span><div class="bd"><span class="hd"><b>${t('나', 'Me')}</b></span><p class="txt">${esc(text)}</p></div></article>`});
+const fileBtn = f => `<button type="button" class="file" data-file="${esc(f.name)}"><i>${esc((f.name.split('.').pop() || '').toUpperCase().slice(0, 4))}</i><span>${esc(f.name)}</span><small>${esc(f.size || '')}</small></button>`;
+const avs = list => `<span class="avs">${list.map(p => `<i>${initial(p)}</i>`).join('')}</span>`;
+const threadRow = (key, n, list, last) => `<button type="button" class="trow" data-thread="${key}">${avs(list)}<b>${t(`답글 ${n}개`, `${n} replies`)}</b><span>${esc(last)}</span>${ICON.next}</button>`;
+function talkTitle(i) { return t(`토론 ${i + 1}`, `Talk ${i + 1}`); }
+
+function feed() {
+  const E = [], req = S.scenario.request;
+  E.push({key: 'd0', html: `<div class="daysep">${esc(label(slots()[0].id))}</div>`});
+  if (req) {
+    E.push(appMsg('mail', `<span class="appav">${ICON.mail}</span>`, t('메일 연동', 'Mail sync'), '', `<p class="txt s">${t(`새 이슈 #${req.issue}가 들어왔어요.`, `New issue #${req.issue} came in.`)}</p>
+      <div class="quote"><small>${esc(req.sender)}</small><b>${esc(req.subject)}</b><span class="txt">${esc(req.text)}</span>${(req.files || []).map(fileBtn).join('')}</div>`));
+  }
+  const imp = (S.impacted || []).filter(x => docOf(x));
+  const startBtn = !locked() && !U.setup ? `<button type="button" class="btn hy" data-setup style="align-self:flex-start">${t('토론 시작', 'Start a talk')}</button>` : '';
+  E.push(beeMsg('goal', `<p class="txt">${t(`<b>${esc(issue().name)}</b> 우선순위가 P1 → P0으로 바뀌었어요. ${esc(label(S.scenario.deadline))} 마감 빌드에 꼭 들어가야 하는데 아직 담당자가 없어요.`, `<b>${esc(issue().name)}</b> moved from P1 to P0. It must make the build due ${esc(label(S.scenario.deadline))}, and nobody owns it yet.`)}</p>
+    <span class="time">${t('영향받는 업무', 'Affected tasks')}</span>
+    <span class="chips">${imp.slice(0, 4).map(x => `<button type="button" class="chip" data-doc="${x}"><span class="mono">${esc(codeOf(x))}</span>${esc(docOf(x).name)}</button>`).join('')}${imp.length > 4 ? `<span class="chip" style="background:none">${t(`외 ${imp.length - 4}개`, `+${imp.length - 4} more`)}</span>` : ''}</span>${startBtn}`));
+  const tunesAt = i => U.tunes.filter(x => x.at === i).forEach((x, k) => { E.push(meMsg(`tm${i}-${k}`, x.text)); E.push(beeMsg(`tr${i}-${k}`, `<p class="txt">${esc(x.reply)}</p>`)); });
+  const atts = S.attempts || [];
+  atts.forEach((a, i) => {
+    tunesAt(i);
+    E.push(beeMsg(`a${i}`, `<p class="txt">${t(`${talkTitle(i)}을 시작했어요 · 참여 ${a.invited.length}명`, `Started ${talkTitle(i)} · ${a.invited.length} people`)}</p>
+      <span class="chips">${settingsChips(a.settings || ST0()).map(x => `<span class="chip">${esc(x)}</span>`).join('')}</span>
+      ${threadRow(i, a.thread.length, a.invited, t('끝남', 'Done'))}`));
+    if (i === S.cur) E.push(...answerMsgs(i));
+    else if (!S.event) E.push(beeMsg(`use${i}`, `<p class="txt s">${t(`${talkTitle(i)}의 제안 ${a.answers.length}개`, `${a.answers.length} proposal${a.answers.length > 1 ? 's' : ''} from ${talkTitle(i)}`)}</p><button type="button" class="btn" data-use="${i}" style="align-self:flex-start">${t('이 제안으로 돌아가기', 'Go back to these')}</button>`));
+  });
+  tunesAt(atts.length);
+  if (U.live && U.live.kind === 'talk') {
+    E.push(beeMsg(`a${atts.length}`, `<p class="txt">${t(`${talkTitle(atts.length)}을 시작했어요 · 참여 ${U.live.invited.length}명`, `Started ${talkTitle(atts.length)} · ${U.live.invited.length} people`)}</p>
+      <span class="chips">${settingsChips(U.live.settings).map(x => `<span class="chip">${esc(x)}</span>`).join('')}</span>
+      ${threadRow('live', U.live.shown.length, U.live.invited, t('진행 중', 'In progress'))}`));
+  }
+  if (S.phase === 'done' && !S.event) {
+    E.push({key: 'jump', html: `<div class="scen"><b>${t('시나리오', 'SCENARIO')}</b><span>${t('시간을 앞으로 돌려 봐요', 'Move the clock forward')}</span><button type="button" class="btn" data-event>${esc(label(S.scenario.event ? S.scenario.event.slot : S.today))}${t('으로', '')} ▸</button></div>`});
+  }
+  if (S.event) E.push(...eventMsgs());
+  if (U.err) E.push(beeMsg(`err${Date.now()}`, `<span class="hd"><span class="status bad">${t('오류', 'Error')}</span></span><p class="txt s">${esc(U.err)}</p>`));
+  return E;
+}
+function answerMsgs(i) {
+  const E = [], d = decisions().find(x => x.group === 'rank');
+  if (!d) return E;
+  if (d.level === 'none') {
+    E.push(beeMsg(`ans${i}`, `<p class="txt">${esc(d.question)}</p><span class="chips">${(d.blockers || []).map(b => `<span class="chip">${esc(b.owner)} · ${esc(b.name || b.task || '')}</span>`).join('')}</span><button type="button" class="btn" data-again style="align-self:flex-start">${t('조건 바꿔서 다시 토론', 'Change conditions and retry')}</button>`));
+    return E;
+  }
+  const n = d.options.length, pend = (S.pending || []).filter(g => g !== 'event');
+  const status = pend.length ? `<span class="status">${t('비교 중', 'Comparing')}</span>` : `<span class="status ok">${t('확정', 'Decided')}</span>`;
+  E.push(beeMsg(`ans${i}`, `<span class="hd" style="gap:8px"><span class="txt">${t(`제안 ${n}개가 나왔어요.`, `${n} proposal${n > 1 ? 's' : ''} came out.`)}</span>${status}</span>
+    ${pend.length && U.view !== 'board' ? `<button type="button" class="btn hy" data-view="board" style="align-self:flex-start">${t('보드에서 비교', 'Compare on the board')}</button>` : ''}`));
+  if (!pend.length && S.choices.rank) {
+    const ch = decisions().map(x => x.options.find(o => o.id === S.choices[x.group])).filter(Boolean);
+    E.push(beeMsg(`dec${i}`, `<p class="txt">${t('확정했어요.', 'Decided.')}</p><span class="chips">${ch.map(o => `<span class="chip">${esc(o.title)}</span>`).join('')}</span>
+      ${U.view !== 'board' ? `<button type="button" class="btn" data-view="board" style="align-self:flex-start">${t('보드에서 보기', 'See the board')}</button>` : ''}`));
+  }
+  return E;
+}
+function eventMsgs() {
+  const E = [], ev = S.event;
+  E.push({key: 'd1', html: `<div class="daysep">${esc(label(ev.slot))}</div>`});
+  E.push(appMsg('mon', `<span class="appav">${ICON.pulse}</span>`, t('배포 모니터', 'Deploy monitor'), '', `<p class="txt">${esc(ev.text)}</p>${(ev.files || []).map(fileBtn).join('')}`));
+  const finish = () => U.closed ? '' : `<span class="time">${t('남은 일 · 바뀐 일정을 팀에 알리기', 'Left to do · tell the team')}</span><button type="button" class="btn hy" data-close-out style="align-self:flex-start">${t('팀에 알리고 마치기', 'Tell the team and finish')}</button>`;
+  if (!ev.decision) {
+    E.push(beeMsg('evok', `<span class="hd" style="gap:8px"><span class="txt">${t('정한 계획과 겹치지 않아요.', 'It does not touch the plan.')}</span><span class="status ok">${t('계획 유지', 'Plan holds')}</span></span>${eventFacts().html}${finish()}`));
+    if (U.closed) E.push(...endMsgs());
+    return E;
+  }
+  const btns = [];
+  if (!ev.choice && !ev.talk && !(U.live && U.live.kind === 'event')) btns.push(`<button type="button" class="btn hy" data-evtalk>${t('다시 토론', 'Talk again')}</button>`);
+  if (!ev.choice && U.view !== 'board') btns.push(`<button type="button" class="btn" data-view="board">${t('보드에서 비교', 'Compare on the board')}</button>`);
+  E.push(beeMsg('evbad', `<span class="hd" style="gap:8px"><span class="txt">${t('정한 계획과 겹쳐요.', 'It clashes with the plan.')}</span><span class="status bad">${t('충돌', 'Clash')}</span></span><p class="txt">${esc(ev.decision.question)}</p>${btns.length ? `<span class="chips" style="gap:8px">${btns.join('')}</span>` : ''}`));
+  const n = (S.attempts || []).length;
+  if (U.live && U.live.kind === 'event') {
+    E.push(beeMsg('evt', `<p class="txt">${t(`${talkTitle(n)}을 시작했어요 · ${U.live.invited.map(p => P(p).name).join(' · ')}`, `Started ${talkTitle(n)} · ${U.live.invited.map(p => P(p).name).join(', ')}`)}</p>${threadRow('live', U.live.shown.length, U.live.invited, t('진행 중', 'In progress'))}`));
+  } else if (ev.talk) {
+    E.push(beeMsg('evt', `<p class="txt">${t(`${talkTitle(n)}을 시작했어요 · ${ev.talk.invited.map(p => P(p).name).join(' · ')}`, `Started ${talkTitle(n)} · ${ev.talk.invited.map(p => P(p).name).join(', ')}`)}</p>${threadRow('event', ev.talk.thread.length, ev.talk.invited, t('끝남', 'Done'))}`));
+  }
+  if (ev.choice) {
+    const o = ev.decision.options.find(x => x.id === ev.choice);
+    E.push(beeMsg('evdec', `<span class="hd" style="gap:8px"><span class="txt">${t('확정했어요.', 'Decided.')}</span><span class="status ok">${esc(ev.outcome || '')}</span></span><span class="chips"><span class="chip">${esc(o ? o.title : '')}</span></span>${finish()}`));
+    if (U.closed) E.push(...endMsgs());
+  }
+  return E;
+}
+function endMsgs() {
+  const E = [], who = notified();
+  E.push(beeMsg('told', `<p class="txt">${t('팀에 알렸어요.', 'Told the team.')} ${who.map(p => `<span class="mention">@${esc(P(p).name)}</span>`).join(' ')}</p>`));
+  const atts = S.attempts || [], ch = decisions().map(x => x.options.find(o => o.id === S.choices[x.group])).filter(Boolean), ev = S.event;
+  const evo = ev.decision ? (ev.decision.options.find(o => o.id === ev.choice) || {}).title : t('겹침 없음 · 계획 유지', 'No clash · plan holds');
+  const rows = [[label(slots()[0].id), t(`이슈 #${(S.scenario.request || {}).issue} 접수`, `Issue #${(S.scenario.request || {}).issue} in`)],
+    [t('토론', 'Talk'), t(`${atts.length + (ev.talk ? 1 : 0)}번`, `${atts.length + (ev.talk ? 1 : 0)}×`)],
+    [t('확정', 'Decided'), ch.map(o => o.title).join(' · ')],
+    [label(ev.slot), evo],
+    [t('공유', 'Shared'), who.map(p => P(p).name).join(' · ')]];
+  E.push(beeMsg('fin', `<p class="txt">${t(`이슈 #${(S.scenario.request || {}).issue} 처리를 마쳤어요.`, `Issue #${(S.scenario.request || {}).issue} is handled.`)}</p><ol class="recap">${rows.map(([a, b]) => `<li><small>${esc(a)}</small><span>${esc(b)}</span></li>`).join('')}</ol>`));
+  E.push({key: 'again', html: `<div class="scen"><b>${t('시나리오', 'SCENARIO')}</b><span>${t('데모 끝', 'End of the demo')}</span><button type="button" class="btn" data-reset>${t('처음부터 다시', 'Start over')} ▸</button></div>`});
+  return E;
+}
+
+/* 스레드: 에이전트 답글 */
+function threadData(key) {
+  if (key === 'live' && U.live) return {msgs: U.live.shown, invited: U.live.invited, settings: U.live.settings, live: true, title: U.live.kind === 'event' ? talkTitle((S.attempts || []).length) : talkTitle((S.attempts || []).length)};
+  if (key === 'event' && S.event && S.event.talk) return {msgs: S.event.talk.thread, invited: S.event.talk.invited, settings: S.event.talk.settings || ST0(), title: talkTitle((S.attempts || []).length)};
+  const a = (S.attempts || [])[key];
+  return a ? {msgs: a.thread, invited: a.invited, settings: a.settings || ST0(), title: talkTitle(Number(key)), i: Number(key)} : null;
+}
+function postHTML(m, k, fresh) {
+  const cites = (m.cites || []).map(c => `<button type="button" class="chip" data-cite="${esc(c.id || '')}" data-ck="${c.kind}" data-ct="${esc(c.task || '')}" data-cw="${esc(c.who || '')}">${c.kind === 'profile' ? `${esc(P(c.who).name)} · ${t('프로필', 'Profile')}` : `<span class="mono">${esc(c.code)}</span>${esc(c.part || '')}`}</button>`).join('');
+  return `<article class="post${fresh ? ' in' : ''}${m.role === 'none' ? ' dim' : ''}" data-post="${k}">
+    <span class="pa">${initial(m.who)}</span>
+    <span class="ph"><b>${esc(m.name)}</b><span class="tag">${t('에이전트', 'Agent')}</span><span class="st ${stanceCls(m)}">${esc(m.stance || '')}</span></span>
+    <p>${mention(m)}${esc(m.say)}</p>
+    <span class="chips">${cites}</span></article>`;
+}
+function drawThread(key) {
+  const d = threadData(key);
+  if (!d) { U.thread = null; return drawChan(); }
+  const thinking = d.live ? [...U.live.thinking].filter(p => p) : [];
+  let posts = '', r2 = false;
+  d.msgs.forEach((m, k) => {
+    if (m.round === 2 && !r2) { r2 = true; posts += `<div class="daysep">${t('서로 답하기', 'Replies')}</div>`; }
+    const fk = `p${key}-${k}`, fresh = !U.seen.has(fk); U.seen.add(fk);
+    posts += postHTML(m, k, fresh);
+  });
+  if (thinking.length) posts += `<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>${esc(thinking.map(p => P(p).name).join(' · '))} ${t('생각 중', 'thinking')}</div>`;
+  if (!d.live) {
+    const n = key === 'event' ? ((S.event.decision || {}).options || []).length : (d.i === S.cur ? (decisions().find(x => x.group === 'rank') || {options: []}).options.length : (S.attempts[d.i].answers || []).length);
+    posts += `<article class="post"><span class="pa" style="background:none"><span class="hex" style="width:23px;height:26px"></span></span><span class="ph"><b>Plan Bee</b><span class="tag">${t('앱', 'App')}</span></span><p>${n ? t(`제안 ${n}개가 나왔어요.`, `${n} proposal${n > 1 ? 's' : ''} came out.`) : t('되는 답이 없어요.', 'No workable answer.')}</p>${n && U.view !== 'board' ? `<button type="button" class="btn hy" data-view="board" style="justify-self:start">${t('보드에서 비교', 'Compare on the board')}</button>` : '<span></span>'}</article>`;
+  }
+  $('#chan').innerHTML = `<div class="ch-h"><button type="button" class="back" data-thread="" aria-label="${t('채널로 돌아가기', 'Back to channel')}">${ICON.back}</button><b>${t('스레드', 'Thread')}</b><small># ${t('팀 채널', 'team')} · ${esc(d.title)}</small></div>
+    <div class="feed" id="feed">
+      <article class="msg" style="border-bottom:1px solid var(--line);padding-bottom:14px"><span class="av">${HEX(28, 32)}</span><div class="bd"><span class="hd"><b>Plan Bee</b><span class="tag">${t('앱', 'App')}</span></span><p class="txt">${t(`${d.title}을 시작했어요 · 참여 ${d.invited.length}명`, `Started ${d.title} · ${d.invited.length} people`)}</p><span class="chips">${settingsChips(d.settings).map(x => `<span class="chip">${esc(x)}</span>`).join('')}</span></div></article>
+      ${posts}</div>${composer()}`;
+  const f = $('#feed'); f.scrollTop = f.scrollHeight;
+}
+function drawChan() {
+  if (U.thread !== null && U.thread !== undefined && U.thread !== '') return drawThread(U.thread);
+  const E = feed();
+  const html = E.map(e => { const fresh = !U.seen.has(e.key); U.seen.add(e.key); return fresh ? e.html.replace(/^<(article|div) class="/, '<$1 class="in ') : e.html; }).join('');
+  $('#chan').innerHTML = `<div class="ch-h"><b># ${t('팀 채널', 'team')}</b><small>${t(`멤버 ${people().length}`, `${people().length} members`)}</small></div><div class="feed" id="feed">${html}</div>${composer()}`;
+  const f = $('#feed'); f.scrollTop = f.scrollHeight;
+}
+function composer() {
+  const off = !!U.live || !!S.event || U.busy;
+  const chips = U.setup || !S.talk ? [t('자동 진행 시간 비워 두기', 'Keep unattended time free'), t('범위 줄인 제안도 보기', 'Show reduced scope too')] : [t('조건 바꿔서 다시 토론', 'Change conditions and retry')];
+  return `<div class="comp"><span class="chips">${off ? '' : chips.map(c => `<button type="button" data-say="${esc(c)}">${esc(c)}</button>`).join('')}</span>
+    <form id="say"><label class="sr" for="sayin">${t('Plan Bee에게 말하기', 'Message Plan Bee')}</label><input id="sayin" autocomplete="off" placeholder="${off ? t('지금은 입력할 수 없어요', 'Input is paused') : t('Plan Bee에게 말하기 · 예: Ben 꼭 포함', 'Message Plan Bee · e.g. Ben must join')}" ${off ? 'disabled' : ''}><button type="submit" class="send" aria-label="${t('보내기', 'Send')}" ${off ? 'disabled' : ''}>${ICON.send}</button></form></div>`;
+}
+
+/* 업무 · 프로필 패널 (오른쪽) */
+function drawSide() { $('#side').innerHTML = sideHTML(); }
+function sideHTML() {
+  const s = U.side;
+  if (!s) return '';
+  const head = (small, title) => `<div class="sh"><small>${esc(small)}</small><b>${title}</b><button type="button" class="x" data-close aria-label="${t('닫기', 'Close')}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ece6da" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+  if (s.kind === 'doc') {
+    const d = docOf(s.task);
+    if (!d) return '';
+    const deps = (S.deps || []).filter(x => x.dst === s.task).map(x => `<li class="todo"><span>${esc(x.text)}</span><small>${esc(P(x.who).name)}</small></li>`).join('');
+    return `<div class="side">${head(t('업무', 'Task'), `<span class="mono" style="font-size:13px;margin-right:6px">${esc(d.code)}</span>${esc(d.name)}`)}<div class="sbody">
+      <div class="meta"><span class="chip">${esc(P(d.owner).name)}</span><span class="chip">${d.kind === 'optional' ? t('선택 업무', 'Optional') : t('필수 업무', 'Must-have')}</span></div>
+      ${d.note ? `<section><h3>${t('메모', 'Note')}</h3><p class="txt">${esc(d.note)}</p></section>` : ''}
+      <section><h3>${t('할 일', 'To-dos')}</h3><ul>${d.todos.map(x => `<li class="todo"><span>${esc(x.name)}</span>${x.tag ? `<small class="${x.tone === 'bad' ? 'bad' : ''}">${esc(x.tag)}</small>` : ''}<small>${x.slots ? t(`반나절 ${x.slots}`, `${x.slots} half-day`) : t('손 안 듦', 'no hands')}</small></li>`).join('')}</ul></section>
+      ${deps ? `<section><h3>${t(`${issue().name}과 이어진 조건`, `Linked to the ${issue().name}`)}</h3><ul>${deps}</ul></section>` : ''}
+      ${(d.files || []).length ? `<section><h3>${t('첨부', 'Files')}</h3>${d.files.map(fileBtn).join('')}</section>` : ''}</div></div>`;
+  }
+  if (s.kind === 'profile') {
+    const lane = S.lanes[s.who] || [], ti = idx(S.today);
+    const mine = Object.values(S.docs).filter(d => d.owner === s.who);
+    return `<div class="side">${head(t('프로필', 'Profile'), esc(P(s.who).name))}<div class="sbody">
+      <div class="meta"><span class="chip">${esc(P(s.who).role || '')}</span></div>
+      <section><h3>${t('이번 스프린트 일정', 'This sprint')}</h3><div class="week">${lane.map((c, i) => `<i class="${!c.task && c.state === 'free' ? 'free' : c.state === 'wait' ? 'wait' : ''}${i < ti ? ' past' : ''}" title="${esc(label(c.slot))} · ${esc(c.name || t('비어 있음', 'open'))}"></i>`).join('')}</div>
+        <div class="weekl">${lane.map(c => `<span>${esc(label(c.slot).replace(' ', '\n'))}</span>`).join('')}</div></section>
+      <section><h3>${t('맡은 업무', 'Tasks')}</h3>${mine.map(d => `<button type="button" class="todo" data-doc="${d.id}" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left"><span class="mono" style="flex:none;font-size:12px">${esc(d.code)}</span><span>${esc(d.name)}</span><small>${d.kind === 'optional' ? t('선택', 'optional') : ''}</small></button>`).join('')}</section></div></div>`;
+  }
+  if (s.kind === 'file') {
+    return `<div class="side">${head(t('첨부 파일', 'File'), esc(s.name))}<div class="sbody"><p class="txt s">${t('연동된 파일이에요. 미리보기는 원본 앱에서 열어요.', 'A synced file. Open it in its source app to preview.')}</p></div></div>`;
+  }
+  return '';
+}
+/* ---------- 탭 ---------- */
+function drawTabs() {
+  const live = U.live ? `<span class="live"><i></i>${t('토론 진행 중', 'Talk in progress')}</span>` : '';
+  const legend = U.view === 'board' ? `<span class="legend">
+      <span><i style="background:repeating-linear-gradient(135deg,#2a2620 0 3px,#4a443a 3px 6px)"></i>${t('자동 진행', 'Unattended')}</span>
+      <span><i style="box-shadow:inset 0 0 0 1px #5a5246"></i>${t('선택 업무', 'Optional')}</span>
+      <span><i style="background:#3d3113;box-shadow:inset 0 0 0 1.5px #e2a934"></i>${t('변경', 'Change')}</span>
+      <span><i style="background:#45251d;box-shadow:inset 0 0 0 1.5px #e08468"></i>${t('문제', 'Issue')}</span></span>` : '';
+  $('#tabs').innerHTML = `<div class="seg" role="tablist"><button type="button" role="tab" aria-pressed="${U.view === 'board'}" data-view="board">${t('스프린트 보드', 'Sprint board')}</button><button type="button" role="tab" aria-pressed="${U.view === 'talk'}" data-view="talk">${t('토론', 'Talk')}</button></div><span class="sp"></span>${live}${legend}`;
+}
+function drawPane() {
+  if (U.view === 'talk') return drawScene();
+  const pane = $('#pane'), key = stepNow() + ':' + (S.pending || []).join(',');
+  pane.hidden = false; Scene.detach();
+  /* 보드가 창 높이를 채우게: 한 번 그려 보고 남는 높이를 줄 수로 나눈다 (아래 요약은 스크롤로) */
+  const rows = people().length + 1, probe = 60;
+  U.rowh = probe; pane.innerHTML = boardPane();
+  const used = [...pane.children].reduce((a, e) => Math.max(a, e.offsetTop + e.offsetHeight), 0) + 20, other = used - rows * probe;
+  const avail = pane.clientHeight - other - 6;
+  U.rowh = Math.max(52, Math.min(current() ? 76 : 104, Math.floor(avail / rows)));
+  if (U.rowh !== probe) pane.innerHTML = boardPane();
+  if (U.paneKey !== key) { pane.scrollTop = 0; U.paneKey = key; }   /* 단계가 바뀌면 맨 위 안내부터 보이게 */
+}
+
+/* ---------- 보드 ---------- */
+let NAMEW = 132;
+const lanesCopy = L => Object.fromEntries(Object.entries(L).map(([p, l]) => [p, l.map(c => Object.assign({}, c))]));
+function preview(d, o) {
+  /* 고르기 전 미리보기: 기준 보드 위에 이 답을 얹는다 */
+  if (!d || !o) return {lanes: S.lanes, ghost: [], defer: []};
+  const base = d.group === 'event' ? lanesCopy(S.event.base || S.lanes) : lanesCopy(S.lanes);
+  const ghost = [], defer = [];
+  if (d.group === 'rank' || d.group === 'event') {
+    for (const r of o.rows || []) for (const s of r.slots) {
+      const c = base[r.who][idx(s)], todo = (issue().todos || []).find(x => x.name === r.todo) || {};
+      Object.assign(c, {task: issue().task, todo: todo.id, label: r.todo, state: 'work', changed: true, over_wait: (r.over_wait || []).includes(s)});
+    }
+    if (o.backup) ghost.push(o.backup);
+    (o.deferred || []).forEach(x => defer.push(x));
+  }
+  if (d.group === 'test' && o.my_slots) {
+    const c = base[o.who][idx(S.scenario.deadline)];
+    Object.assign(c, {changed: true, label: t(`${issue().name} 확인`, `${issue().name} check`), task: c.task, test: true});
+  }
+  return {lanes: base, ghost, defer};
+}
+function barsOf(lane) {
+  const out = [];
+  lane.forEach((c, i) => {
+    if (!c.task && c.state === 'free') return;
+    const k = [c.task, c.todo || '', c.state, c.changed ? 1 : 0, c.event ? 1 : 0, c.conflict ? 1 : 0, c.test ? 1 : 0].join('|');
+    const last = out[out.length - 1];
+    if (last && last.k === k && last.end === i - 1) { last.end = i; last.cells.push(c); } else out.push({k, start: i, end: i, cells: [c], c});
+  });
+  return out;
+}
+function barHTML(b, geo, defer) {
+  const c = b.c, d = docOf(c.task), ti = idx(S.today);
+  let cls = 'bar', code = d ? d.code : '', name = c.name || (d && d.name) || '', sub = '';
+  if (c.task === issue().task) { const td = todoOf(c.todo); code = td.code || issue().code; name = td.name || c.label; }
+  if (c.event) { cls += ' ev'; name = c.label || name; sub = t('사건', 'Incident'); }
+  else if (c.conflict) { cls += ' ev'; name = c.label || name; sub = t('계획 충돌', 'Plan clash'); }
+  else if (c.changed) { cls += ' new'; sub = c.test ? t('Zoe가 직접 확인', 'Checked by hand') : c.over_wait ? t('자동 진행 중에', 'During the unattended run') : t('새로 배정', 'Newly assigned'); if (c.test) name = c.label; }
+  else if (c.state === 'wait') { cls += ' wait'; sub = t('자동 진행', 'Unattended'); }
+  else if (d && d.kind === 'optional') { cls += ' optl'; sub = [d.todos.filter(x => x.slots > 0).map(x => x.name).join(' · '), t('선택', 'optional')].filter(Boolean).join(' · '); }
+  else if (d) sub = d.todos.filter(x => x.slots > 0).map(x => x.name).join(' · ');
+  if (b.end < ti) cls += ' past';
+  const df = (defer || []).filter(x => x.task === c.task);
+  if (df.length) sub = `<span class="defer">${esc(df.map(x => x.todo).join('·'))} ${t('연기', 'deferred')}</span>`; else sub = esc(sub);
+  const tgt = c.task === issue().task ? '' : `data-doc="${c.task}"`;
+  return `<button type="button" class="${cls}" ${tgt} style="left:${geo.x(b.start) + 3}px;top:${geo.pad}px;width:${geo.w(b.end - b.start + 1) - 6}px;height:${geo.bh}px"><span class="t1"><span class="mono">${esc(code)}</span><b>${esc(name)}</b></span><span class="t2">${sub}</span></button>`;
+}
+function boardHTML(view, opts) {
+  const pw = document.querySelector('#pane').clientWidth || 1000, n = slots().length, W = Math.max(600, pw - (pw < 900 ? 32 : 48));
+  NAMEW = W < 800 ? 104 : 132;
+  const SW = (W - NAMEW) / n, ROWH = U.rowh || opts.rowh, BH = Math.min(ROWH - 16, 84);
+  const geo = {x: i => NAMEW + i * SW, w: k => k * SW, pad: (ROWH - BH) / 2, bh: BH};
+  const ti = idx(S.today), di = idx(S.scenario.deadline);
+  let h = '';
+  /* 머리: 요일 묶음 */
+  for (let i = 0; i < n;) {
+    const day = slots()[i].label.split(' ')[0]; let j = i;
+    while (j < n && slots()[j].label.split(' ')[0] === day) j++;
+    const isT = i <= ti && ti < j;
+    h += `<div class="bday${isT ? ' today' : ''}" style="left:${geo.x(i)}px;width:${geo.w(j - i)}px"><b>${esc(day)}${isT ? t(' · 오늘', ' · today') : ''}</b><span class="hs">${slots().slice(i, j).map(s => `<span style="width:${SW}px">${esc(s.label.split(' ').slice(1).join(' '))}</span>`).join('')}</span></div>`;
+    i = j;
+  }
+  let rows = '';
+  /* 랭킹 줄 */
+  const all = Object.entries(view.lanes);
+  const mine = all.map(([p, l]) => [p, l.filter(c => c.task === issue().task).length]).filter(x => x[1]);
+  const rkCodes = (issue().todos || []).map(x => `<span class="mono" style="font-size:11.5px">${esc(x.code)}</span> ${esc(x.name)}`).join(' · ');
+  const need = (issue().todos || []).reduce((a, x) => a + (x.slots || 0), 0);
+  const rkBody = mine.length
+    ? `<span class="rk" style="left:${NAMEW + 3}px;top:0;height:${ROWH}px">${ICON.check}${opts.preview ? t('배정 미리보기', 'Preview') : t('배정됨', 'Assigned')} · ${esc(mine.map(([p, k]) => t(`${P(p).name} 반나절 ${k}개`, `${P(p).name} ${k} half-days`)).join(' · '))}</span>`
+    : `<div class="bar need" style="left:${geo.x(Math.max(ti, di - 2)) + 3}px;top:${geo.pad}px;width:${geo.w(di - Math.max(ti, di - 2) + 1) - 6}px;height:${BH}px"><b style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${rkCodes}</b><span style="font-size:12.5px;color:var(--muted)">${t(`담당자 없음 · 반나절 ${need}개 필요`, `No owner · ${need} half-days needed`)}</span></div>`;
+  rows += `<div class="brow rank" style="height:${ROWH}px"><div class="who"><span class="nm"><b style="color:var(--honey)">${esc(issue().name)}</b><small>${t('새 필수 항목', 'New must-have')}</small></span></div>${rkBody}</div>`;
+  for (const p of people()) {
+    const lane = view.lanes[p];
+    const free = lane.filter((c, i) => i >= ti && i <= di && !c.task && c.state === 'free').length;
+    const bars = barsOf(lane).map(b => barHTML(b, geo, view.defer.filter(x => x.who === p))).join('');
+    const ghosts = view.ghost.filter(g => g.who === p).map(g => { const s = g.slots.map(idx), a = Math.min(...s), z = Math.max(...s);
+      return `<div class="bar ghost" style="left:${geo.x(a) + 3}px;top:${geo.pad}px;width:${geo.w(z - a + 1) - 6}px;height:${BH}px"><span class="t1"><b style="font-size:13px">${t('백업', 'Backup')} · ${esc(todoOf(g.todo).name || '')}</b></span><span class="t2" style="color:var(--muted)">${t(`${label(S.scenario.event ? S.scenario.event.slot : S.today)}에 문제가 생기면`, `if ${label(S.scenario.event ? S.scenario.event.slot : S.today)} breaks`)}</span></div>`; }).join('');
+    rows += `<div class="brow" style="height:${ROWH}px"><button type="button" class="who" data-prof="${p}" style="width:${NAMEW - 12}px"><span class="pa">${initial(p)}</span><span class="nm"><b>${esc(P(p).name)}</b><small>${esc(P(p).role || '')}</small><span class="fr${free ? ' y' : ''}">${free ? t(`빈 시간 ${free}`, `${free} open`) : t('빈 시간 없음', 'No open time')}</span></span></button>${bars}${ghosts}</div>`;
+  }
+  const total = 48 + ROWH * (people().length + 1);
+  let lines = '';
+  for (let i = 1; i < n; i++) lines += `<span class="gl${slots()[i].label.split(' ')[0] !== slots()[i - 1].label.split(' ')[0] ? ' am' : ''}" style="left:${geo.x(i)}px"></span>`;
+  const deco = `<span class="ttint" style="left:${geo.x(ti)}px;width:${SW}px;height:${total - 48}px"></span><span class="tline" style="left:${geo.x(ti)}px;height:${total}px"></span>
+    <span class="dline" style="left:${geo.x(di + 1) - 1}px;height:${total}px"></span>${di + 1 < n ? `<span class="after" style="left:${geo.x(di + 1)}px;width:${geo.w(n - di - 1)}px;height:${total - 48}px"></span><span class="alab" style="left:${geo.x(di + 1) + 10}px">${t('마감 후', 'After due')}</span>` : ''}
+    <span class="dlab" style="left:${geo.x(di + 1) - 70}px;top:${total + 6}px">${esc(label(S.scenario.deadline))} · ${t('빌드 마감', 'build due')}</span>`;
+  return `<div class="board" style="width:${W}px;height:${total + 30}px">${lines}<div class="bh">${h}</div>${rows}${deco}</div>`;
+}
+function goalRow() {
+  const assigned = Object.values(S.lanes).some(l => l.some(c => c.task === issue().task));
+  const cur = current();
+  const state = assigned ? t('반영됨', 'applied') : cur ? t('미리보기 중', 'previewing') : t('반영 전', 'pending');
+  return `<div class="goal"><span class="lb">${t('스프린트 목표', 'Sprint goal')}</span><span class="field"><span>${esc(S.sprint.goal)}</span><small>${t('스프린트 설정', 'Sprint settings')}</small></span>
+    <span class="prop${assigned ? ' done' : ''}">${HEX(12, 14)}+ ${esc(issue().name)}<small>#${esc((S.scenario.request || {}).issue || '')} · ${state}</small></span></div>`;
+}
+function optHTML(d, o, k, on) {
+  const rows = d.group === 'test'
+    ? [[t('방법', 'How'), o.way], [t('리스크', 'Risk'), o.risk || t('없음', 'None')], [t('데모 영향', 'Demo'), o.demo_effect]]
+    : [[t('담당', 'Owner'), (o.rows || []).map(r => `${r.name} · ${r.todo} · ${r.when}`).join(' / ')], [t('리스크', 'Risk'), o.risk || t('없음', 'None')], [t('백업', 'Backup'), o.backup ? o.backup.text : t('필요 없음', 'Not needed')], [t('데모 영향', 'Demo'), o.demo_effect + ((o.drops || []).length ? ` · ${o.drops.join(', ')}` : '')]];
+  return `<button type="button" class="opt" aria-pressed="${on}" data-pick="${d.group}|${o.id}"><span class="oh"><span class="radio"></span><b>${t(`제안 ${k + 1}`, `Option ${k + 1}`)} · ${esc(o.title)}</b>${o.recommended ? `<span class="status" style="margin-left:6px">${t('미리 합의한 백업', 'Agreed backup')}</span>` : ''}${on ? `<span class="on">${t('보드에 표시 중', 'On the board')}</span>` : ''}</span>
+    <dl class="rows">${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd style="margin:0">${esc(b)}</dd></div>`).join('')}</dl></button>`;
+}
+function boardPane() {
+  const d = current();
+  if (d && d.options && d.options.length) {
+    const pick = U.pick[d.group] && d.options.find(o => o.id === U.pick[d.group]) ? U.pick[d.group] : (d.options.find(o => o.recommended) || d.options[0]).id;
+    U.pick[d.group] = pick;
+    const o = d.options.find(x => x.id === pick), k = d.options.indexOf(o);
+    const ds = d.group === 'event' ? [] : decisions().filter(x => x.options && x.options.length), step = ds.length, at = ds.indexOf(d) + 1;
+    const agreed = d.group === 'rank' ? ((S.talk || {}).agreed || []).filter(a => !/이어받|takes over/.test(a.text)).map(a => `${P(a.who).name}: ${a.text}`).join(' · ') : '';
+    return `${goalRow()}${boardHTML(preview(d, o), {rowh: 64, preview: d.group !== 'test'})}
+      <div class="cmp"><div class="q">${HEX(12, 14)}<b>${esc(d.question)}</b>${step > 1 ? `<small>${t(`결정 ${at}/${step}`, `Decision ${at}/${step}`)}</small>` : ''}</div>
+        <div class="opts">${d.options.map((x, i) => optHTML(d, x, i, x.id === pick)).join('')}</div>
+        <div class="cfoot"><span>${esc(agreed)}</span>${d.group === 'rank' ? `<button type="button" class="btn lg" data-again>${t('조건 바꿔서 다시 토론', 'Change conditions and retry')}</button>` : ''}<button type="button" class="btn hy lg" data-decide="${d.group}|${pick}">${t(`제안 ${k + 1}로 확정`, `Go with option ${k + 1}`)}</button></div></div>`;
+  }
+  if (d && d.level === 'none') return `${goalRow()}<div class="notice bad">${HEX(16, 18)}<span>${esc(d.question)}</span><button type="button" class="btn" data-again>${t('조건 바꿔서 다시 토론', 'Change conditions and retry')}</button></div>${boardHTML(preview(null), {rowh: 76})}`;
+  const assigned = Object.values(S.lanes).some(l => l.some(c => c.task === issue().task));
+  const ev = S.event && S.event.decision && !S.event.choice;
+  let top = '', below = '';
+  if (!assigned && !S.talk && !U.live) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t(`${issue().name}을 맡을 사람과 일정이 아직 없어요. 토론을 시작하면 나온 제안을 보드에서 미리 볼 수 있어요.`, `Nobody owns the ${issue().name.toLowerCase()} yet. Start a talk to preview its proposals here.`)}</span></div>`;
+  if (U.live) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t('토론이 진행 중이에요. 제안이 나오면 여기서 비교해요.', 'The talk is running. Proposals will show up here.')}</span><button type="button" class="btn" data-view="talk">${t('토론 보기', 'Watch the talk')}</button></div>`;
+  if (ev) top = `<div class="notice bad">${HEX(16, 18)}<span style="flex:1">${esc(S.event.decision.question)}</span></div>`;
+  if (S.phase === 'done' && !S.event && !U.live) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${t('계획을 확정했어요. 다음은 목요일 아침, 시간을 넘겨 사건에 대응해 봐요.', 'Plan decided. Next, move to Thursday morning and handle what comes up.')}</span><button type="button" class="btn" data-event style="border-style:dashed">${esc(label(S.scenario.event ? S.scenario.event.slot : S.today))}${t('으로', '')} ▸</button></div>`;
+  if (resolved() && !U.closed) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${S.event.decision ? esc(S.event.outcome || '') : t('목 오전 사건을 보드에 반영했어요. 랭킹 계획은 그대로예요.', 'The incident is on the board. The leaderboard plan holds.')}</span><button type="button" class="btn hy" data-close-out>${t('팀에 알리고 마치기', 'Tell the team and finish')}</button></div>`;
+  if (U.closed) top = `<div class="notice end">${ICON.check.replace('#e2a934', '#1a1814')}<span style="flex:1">${t(`끝 · ${label(S.scenario.deadline)} 빌드까지 ${issue().name}을 넣은 계획이 확정됐어요.`, `Done · the plan with the ${issue().name.toLowerCase()} is set through the ${label(S.scenario.deadline)} build.`)}</span><button type="button" class="btn" data-reset>${t('처음부터 다시', 'Start over')}</button></div>`;
+  if (assigned && S.effects) below = effectsHTML();
+  return `${goalRow()}${top}${boardHTML(preview(null), {rowh: assigned ? 72 : 84})}${below}`;
+}
+function effectsHTML() {
+  const e = S.effects;
+  const ppl = e.people.map(p => p.items.map(x => `<li class="${x.kind}"><b>${esc(p.name)}</b> · ${esc(x.text)}</li>`).join('')).join('');
+  return `<div class="eff"><section><h3>${t('바뀐 것', 'What changed')}</h3><ul>${ppl}</ul></section>
+    <section><h3>${t('확인한 규칙', 'Checked rules')}</h3><ul>${e.checks.map(c => `<li class="ok-l"${c.ok ? '' : ' style="color:var(--brick)"'}>${esc(c.text)}</li>`).join('')}</ul></section>
+    <section><h3>${t('지켜볼 것', 'Watch')}</h3><ul>${[...(S.event && !S.event.decision && eventFacts().next ? [t(`배포 대응이 길어지면 ${todoOf(eventFacts().next.todo).name}(${label(eventFacts().next.slot)})이 밀려요`, `A long fix pushes the ${todoOf(eventFacts().next.todo).name} (${label(eventFacts().next.slot)})`)] : []), ...e.watch, ...e.demo].map(x => `<li>${esc(x)}</li>`).join('')}</ul></section></div>`;
+}
+/* ---------- 토론 장면: 사람 줄 · 서랍 · 에이전트(벌) · 테이블 위 근거 카드 ---------- */
+const W0 = 980, H0 = 750, SEAT = 273, SLOT_Y = [350, 490], CARD_H = 132, DRAWER_DY = -94;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function anim(el, frames, opts) {
+  if (!el || reduced()) { if (el && frames.length) Object.assign(el.style, frames[frames.length - 1]); return Promise.resolve(); }
+  const a = el.animate(frames, Object.assign({fill: 'forwards', easing: 'cubic-bezier(.3,0,.2,1)'}, opts));
+  return a.finished.then(() => { try { a.commitStyles(); } catch (e) { /* 떨어진 요소 */ } a.cancel(); }).catch(() => {});
+}
+const Scene = {
+  key: null, root: null, stage: null, cols: {}, el: {}, cards: new Map(), count: {}, queue: [], playing: false, done: false, onPost: null, onIdle: null,
+  detach() { const sc = $('#scene'); if (sc) sc.hidden = true; },
+  fit() {
+    if (!this.stage) return;
+    const w = this.root.querySelector('.stagewrap'); if (!w) return;
+    const s = Math.min(1.3, (w.clientWidth - 16) / W0, (w.clientHeight - 8) / H0);
+    this.stage.style.transform = `translateX(-50%) scale(${s})`;
+  },
+  layout(list) {
+    const n = list.length, pitch = Math.min(W0 / n, 236), colw = pitch - 16, x0 = (W0 - pitch * n) / 2 + 8;
+    this.cols = {}; list.forEach((p, i) => this.cols[p] = {i, x: Math.round(x0 + i * pitch), colw, cx: Math.round(x0 + i * pitch + colw / 2), cw: colw - 8});
+    this.x0 = x0;
+    return pitch;
+  },
+  build(key, list, head) {
+    const root = $('#scene');
+    root.hidden = false;
+    this.key = key; this.root = root; this.cards = new Map(); this.count = {}; this.el = {}; this.queue = []; this.playing = false; this.done = false;
+    const pitch = this.layout(list);
+    let h = '';
+    list.forEach(p => {
+      const c = this.cols[p], lane = S.lanes[p] || [], ti = idx(S.today), di = idx(S.scenario.deadline);
+      const cur = lane[ti] || {}, win = lane.slice(ti, di + 1), busy = win.filter(x => x.task && x.state === 'work').length;
+      h += `<div class="s-person" id="sp-${p}" style="left:${c.x}px;width:${c.colw}px"><div class="r1"><i>${initial(p)}</i><span><b>${esc(P(p).name)}</b><small>${esc(cur.name || t('비어 있음', 'Open'))}</small></span></div><div class="r2"><i style="background:linear-gradient(90deg,#ece6da ${Math.round(100 * busy / Math.max(1, win.length))}%,#322e27 0)"></i><small>${busy}/${win.length}</small></div></div>
+        <div class="s-cav" style="left:${c.x + 14}px;width:${c.colw - 28}px"></div><div class="s-drawer" id="sd-${p}" style="left:${c.x + 14}px;width:${c.colw - 28}px"></div>
+        <span class="s-tether" id="st-${p}" style="left:${c.cx}px;height:${SEAT - 20 - 136}px"></span>`;
+    });
+    h += `<div class="s-table"><svg width="${W0}" height="460" aria-hidden="true" style="display:block;opacity:.07"><defs><pattern id="hive" width="56" height="100" patternUnits="userSpaceOnUse" patternTransform="scale(.42)"><path d="M28 66L0 50L0 16L28 0L56 16L56 50L28 66L28 100" fill="none" stroke="#e2a934" stroke-width="2"/><path d="M28 0L28 34L0 50L0 84L28 100L56 84L56 50L28 34" fill="none" stroke="#e2a934" stroke-width="2"/></pattern></defs><rect width="${W0}" height="460" fill="url(#hive)"/></svg></div>`;
+    for (let i = 1; i < list.length; i++) h += `<span class="s-col" style="left:${Math.round(this.x0 + i * pitch - 8)}px"></span>`;
+    list.forEach(p => { const c = this.cols[p]; h += `<span class="s-seat" style="left:${c.cx - 20}px"></span><div class="s-bee" id="sb-${p}" style="left:${c.cx - 25}px">${BEE()}</div><div class="s-chip" id="sc-${p}" style="left:${c.cx - (pitch - 6) / 2}px;width:${pitch - 6}px"></div>`; });
+    root.innerHTML = `<div class="bar2">${head || ''}</div><div class="stagewrap"><div class="stage" id="stage">${h}</div></div>`;
+    this.stage = root.querySelector('#stage');
+    list.forEach(p => this.el[p] = {person: $('#sp-' + p), drawer: $('#sd-' + p), tether: $('#st-' + p), bee: $('#sb-' + p), chip: $('#sc-' + p)});
+    this.fit();
+  },
+  chip(p, html) { const c = this.el[p] && this.el[p].chip; if (c) c.innerHTML = html; },
+  dots(p) { this.chip(p, '<span class="s-dots"><i></i><i></i><i></i></span>'); },
+  stance(m) { this.chip(m.who, `<span class="s-st ${stanceCls(m)}"><b>${esc(m.stance || '')}</b>${m.sum ? `<span>${esc(m.sum)}</span>` : ''}</span>`); },
+  cardHTML(c, id, x, y, w) {
+    const prof = c.kind === 'profile';
+    let body = '';
+    if (prof) {
+      body = `<span class="wk">${(c.cells || []).map(x => `<i class="${x.state === 'free' ? 'free' : x.state === 'wait' ? 'wait' : ''}" title="${esc(x.label)}"></i>`).join('')}</span><span class="nt">${(c.free || []).length ? t(`비어 있음: ${c.free.join(' · ')}`, `Open: ${c.free.join(', ')}`) : t('빈 시간 없음', 'No open time')}</span>`;
+    } else if (c.ways) {
+      body = c.ways.map((w2, k) => `<span class="ln">${k + 1}. ${esc(w2.title)} · ${esc(w2.tradeoff)}</span>`).join('');
+    } else body = `<span class="q">${esc(c.quote)}</span>`;
+    const src = prof ? t('프로필', 'Profile') : c.part;
+    const head = prof ? `<span class="pi">${initial(c.who)}</span><b>${t(`${P(c.who).name} 일정`, `${P(c.who).name} schedule`)}</b>` : `<span class="code">${esc(c.code)}</span><b>${esc(c.name)}</b>`;
+    return `<button type="button" class="s-card" id="cd-${esc(id.replace(/[^a-z0-9_-]/gi, '_'))}" data-ck="${c.kind}" data-ct="${esc(c.task || '')}" data-cw="${esc(c.who || '')}" style="left:${x}px;top:${y}px;width:${w}px"><span class="c1">${head}</span>${body}<span class="c3"><span>${t(`${P(c.owner || c.who).name} 서랍`, `${P(c.owner || c.who).name}'s drawer`)}</span><em>${esc(src)}</em></span></button>`;
+  },
+  place(c, animated) {
+    if (this.cards.has(c.id)) return null;
+    const owner = c.owner || c.who, col = this.cols[owner];
+    if (!col) return null;
+    const k = this.count[owner] = (this.count[owner] || 0) + 1;
+    if (k > SLOT_Y.length) { this.cards.set(c.id, {more: true}); const m = this.stage.querySelector(`#more-${owner}`) || Object.assign(document.createElement('span'), {className: 's-more', id: `more-${owner}`}); m.style.left = col.x + 8 + 'px'; m.style.top = SLOT_Y[SLOT_Y.length - 1] + CARD_H + 6 + 'px'; m.textContent = t(`근거 +${k - SLOT_Y.length}`, `+${k - SLOT_Y.length} more`); this.stage.appendChild(m); return null; }
+    const y = SLOT_Y[k - 1];
+    this.stage.insertAdjacentHTML('beforeend', this.cardHTML(c, c.id, col.x + 4, y, col.cw));
+    const el = this.stage.lastElementChild;
+    this.cards.set(c.id, {el, owner});
+    if (animated) {
+      const fy = SEAT + DRAWER_DY + 36 - (y + CARD_H / 2);      /* 벌이 서랍 아래에서 받아 든 자리에서 출발 */
+      el.style.opacity = '0';
+      return anim(el, [{opacity: 0, transform: `translate(0,${fy}px) scale(.25)`}, {opacity: 1, transform: `translate(0,${fy + 20}px) scale(.4) rotate(-3deg)`, offset: .22}, {opacity: 1, transform: 'translate(0,-10px) scale(.98) rotate(2deg)', offset: .75}, {opacity: 1, transform: 'none'}], {duration: 1100})
+        .then(() => anim(el, [{boxShadow: '0 0 0 3px #e2a934,0 3px 6px rgba(0,0,0,.45)'}, {boxShadow: '0 6px 14px rgba(0,0,0,.35)'}], {duration: 900, fill: 'none'}));
+    }
+    return null;
+  },
+  flash(id) { const c = this.cards.get(id); if (c && c.el) { c.el.classList.remove('flash'); void c.el.offsetWidth; c.el.classList.add('flash'); } },
+  /* 정적: 끝난 토론을 다시 볼 때 */
+  still(msgs) {
+    const last = {};
+    msgs.forEach(m => { (m.cites || []).forEach(c => this.place(c, false)); last[m.who] = m; });
+    Object.values(last).forEach(m => this.stance(m));
+  },
+  /* 실시간 */
+  begin(list) {
+    list.forEach(p => {
+      const e = this.el[p]; this.dots(p);
+      e.drawer.classList.add('open');
+      e.bee.classList.add('fly');
+      anim(e.bee, [{transform: 'none'}, {transform: `translateY(${DRAWER_DY}px)`}], {duration: 1000, delay: 300}).then(() => { e.bee.classList.add('rum'); });
+    });
+  },
+  think(p) { if (this.el[p]) this.dots(p); },
+  enqueue(m) { this.queue.push(m); if (!this.playing) this.play(); },
+  finish() { this.done = true; if (!this.playing && this.onIdle) this.onIdle(); },
+  async play() {
+    this.playing = true;
+    while (this.queue.length) { const m = this.queue.shift(); await this.speak(m, this.queue.length); }
+    this.playing = false;
+    if (this.done && this.onIdle) this.onIdle();
+  },
+  async speak(m, backlog) {
+    const e = this.el[m.who];
+    if (!e) { if (this.onPost) this.onPost(m); return; }
+    const fast = backlog ? .8 : 1;
+    e.person.classList.add('on'); e.tether.classList.add('on');
+    const fresh = (m.cites || []).filter(c => !this.cards.has(c.id));
+    const old = (m.cites || []).filter(c => this.cards.has(c.id));
+    const atDrawer = e.bee.classList.contains('rum') || m.round === 1;
+    if (atDrawer) {
+      e.bee.classList.remove('rum');
+      fresh.forEach((c, k) => setTimeout(() => this.place(c, true), 100 + 150 * k));
+      await anim(e.bee, [{transform: `translateY(${DRAWER_DY}px)`}, {transform: 'none'}], {duration: 1100 * fast, easing: 'cubic-bezier(.45,0,.3,1)'});
+      e.drawer.classList.remove('open'); e.bee.classList.remove('fly');
+    } else if (fresh.length) {
+      e.drawer.classList.add('open');
+      fresh.forEach((c, k) => setTimeout(() => this.place(c, true), 150 * k));
+      await wait(700); e.drawer.classList.remove('open');
+    }
+    old.forEach(c => this.flash(c.id));
+    let dx = 0;
+    if (m.reply_to && this.cols[m.reply_to]) {
+      const tg = this.cols[m.reply_to], me = this.cols[m.who];
+      dx = Math.abs(tg.cx - me.cx) > 140 ? (tg.cx - me.cx) - Math.sign(tg.cx - me.cx) * 110 : Math.sign(tg.cx - me.cx) * 30;
+      e.bee.classList.add('fly');
+      await anim(e.bee, [{transform: 'none'}, {transform: `translate(${dx}px,8px) rotate(${dx < 0 ? -6 : 6}deg)`}], {duration: 700});
+    }
+    /* 말풍선 */
+    const cx = this.cols[m.who].cx + dx, w = 560, left = Math.min(Math.max(cx - w / 2, 24), W0 - w - 24);
+    const bub = document.createElement('div');
+    bub.className = 's-bub'; bub.style.left = left + 'px'; bub.style.setProperty('--tx', Math.min(Math.max(cx - left - 7, 18), w - 30) + 'px'); bub.style.transformOrigin = `${cx - left}px 0`;
+    bub.innerHTML = `<b>${esc(P(m.who).name)}${t('의 에이전트', "'s agent")}</b><span>${mention(m)}${esc(m.say)}</span>`;
+    this.stage.appendChild(bub);
+    await anim(bub, [{opacity: 0, transform: 'scale(.5)'}, {opacity: 1, transform: 'scale(1.03)', offset: .7}, {opacity: 1, transform: 'none'}], {duration: 380});
+    const dwell = Math.min(3800, Math.max(2400, 1600 + 35 * (m.say || '').length)) * (backlog ? .85 : 1);
+    await wait(dwell);
+    await anim(bub, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.15)'}], {duration: 450, easing: 'cubic-bezier(.5,0,.8,.4)'});
+    bub.remove();
+    this.stance(m);
+    if (this.onPost) this.onPost(m);
+    if (dx) { await anim(e.bee, [{transform: `translate(${dx}px,8px)`}, {transform: 'none'}], {duration: 650}); e.bee.classList.remove('fly'); }
+    e.person.classList.remove('on'); e.tether.classList.remove('on');
+    await wait(150);
+  },
+  focus(m) { (m.cites || []).forEach(c => this.flash(c.id)); },
+};
+addEventListener('resize', () => { Scene.fit(); if (U.view === 'board') drawPane(); });
+
+function drawScene() {
+  const root = $('#scene');
+  $('#pane').hidden = true; root.hidden = false;
+  if (U.live) {
+    if (Scene.key !== 'live:' + U.live.id) {
+      Scene.build('live:' + U.live.id, U.live.invited, `<span>${esc(U.live.kind === 'event' ? t(`${label(S.today)} · 사건 뒤 다시 토론`, `${label(S.today)} · retalk after the incident`) : t(`${talkTitle((S.attempts || []).length)} · 참여 ${U.live.invited.length}명`, `${talkTitle((S.attempts || []).length)} · ${U.live.invited.length} people`))}</span>${settingsChips(U.live.settings).map(x => `<span class="chip">${esc(x)}</span>`).join('')}`);
+      Scene.onPost = m => { U.live.thinking.delete(m.who); U.live.shown.push(m); drawChan(); };
+      Scene.onIdle = () => endLive();
+      Scene.begin(U.live.invited);
+    } else Scene.fit();
+    return;
+  }
+  const a = activeTalk();
+  if (a && !U.setup) {
+    const key = `still:${S.event && S.event.talk ? 'ev' : S.cur}:${S.lang}:${a.thread.length}`;
+    if (Scene.key !== key) {
+      const evk = !!(S.event && S.event.talk);
+      Scene.build(key, a.invited, `<span>${esc(evk ? t(`${label(S.today)} · 사건 뒤 토론`, `${label(S.today)} · talk after the incident`) : talkTitle(S.cur))}</span>${settingsChips(a.settings || ST0()).map(x => `<span class="chip">${esc(x)}</span>`).join('')}<span style="flex:1"></span>${!S.event ? `<button type="button" class="btn" data-again>${t('조건 바꿔서 다시 토론', 'Change conditions and retry')}</button>` : ''}`);
+      Scene.still(a.thread);
+    } else Scene.fit();
+    return;
+  }
+  /* 토론 전: 빈 테이블에서 참여자와 조건을 고른다 */
+  const key = `setup:${S.lang}:${U.inv.join(',')}:${JSON.stringify(U.st)}`;
+  if (Scene.key === key) return Scene.fit();
+  Scene.build(key, people(), `<span>${t('토론 준비 · 자리를 눌러 참여자를 고르세요', 'Set up · click a seat to invite')}</span>`);
+  people().forEach(p => {
+    const r = recOf(p), on = U.inv.includes(p), c = Scene.cols[p];
+    Scene.el[p].person.classList.toggle('off', !on);
+    Scene.el[p].bee.style.opacity = on ? '1' : '.35';
+    const why = r.kind === 'doer' ? t('맡을 수 있음', 'Can take it') : r.kind === 'link' ? t('이어진 업무', 'Linked task') : t('관련 없음', 'Not involved');
+    Scene.chip(p, '');
+    Scene.stage.insertAdjacentHTML('beforeend', `<div class="s-seatbtn" style="left:${c.x}px;width:${c.colw}px"><button type="button" aria-pressed="${on}" data-inv="${p}">${on ? t('참여', 'In') : t('불참', 'Out')}</button><small title="${esc(r.why)}">${esc(why)}${r.on ? ` · ${t('추천', 'suggested')}` : ''}</small></div>`);
+  });
+  const seg = (k, a, b) => `<div class="seg"><button type="button" aria-pressed="${!!U.st[k] === true}" data-set="${k}|1">${a}</button><button type="button" aria-pressed="${!U.st[k]}" data-set="${k}|0">${b}</button></div>`;
+  Scene.stage.insertAdjacentHTML('beforeend', `<div class="s-center">
+      <div class="conds"><span class="cond">${t('자동 진행 시간', 'Unattended time')} ${seg('wait', t('사용', 'Use'), t('비움', 'Keep free'))}</span><span class="cond">${t('범위', 'Scope')} ${seg('reduce', t('줄여도 됨', 'May reduce'), t('유지', 'Keep'))}</span></div>
+      ${(U.st.must || []).length ? `<span class="chips">${U.st.must.map(m => `<span class="chip">${esc(P(m).name)} ${t('꼭 포함', 'must join')}</span>`).join('')}</span>` : ''}
+      <p>${t('조건은 채널에 말로 바꿀 수도 있어요.', 'You can also change conditions by messaging the channel.')}</p>
+      <button type="button" class="btn hy lg" data-run ${U.inv.length ? '' : 'disabled'}>${t(`토론 시작 · ${U.inv.length}명`, `Start talk · ${U.inv.length}`)}</button></div>`);
+}
+/* ---------- 실시간 토론 ---------- */
+async function runTalk(kind) {
+  if (U.live || U.busy) return;
+  const ev = kind === 'event';
+  const doers = ((S.talk || {}).invited || []).filter(p => recOf(p).kind === 'doer');
+  U.live = {id: Date.now(), kind: ev ? 'event' : 'talk', invited: ev ? (doers.length ? doers : S.talk.invited) : U.inv.slice(), settings: ev ? Object.assign({}, S.talk.settings || ST0(), {reduce: true, must: []}) : Object.assign({}, U.st), shown: [], thinking: new Set(), done: false, state: null};
+  U.setup = false; U.view = 'talk'; U.thread = 'live'; U.err = null; U.side = null;
+  render();
+  const path = ev ? 'event/talk/stream' : 'talk/stream', body = ev ? {} : {invited: U.live.invited, settings: U.live.settings};
+  try {
+    const r = await fetch('/goal/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const {value, done} = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let k;
+      while ((k = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1);
+        if (line) onLine(JSON.parse(line));
+      }
+    }
+  } catch (e) { onLine({type: 'error', message: e.message}); }
+}
+function onLine(x) {
+  const L = U.live;
+  if (!L) return;
+  if (x.type === 'thinking') { L.thinking.add(x.who); Scene.think(x.who); if (U.thread === 'live') drawChan(); }
+  else if (x.type === 'msg') Scene.enqueue(x);
+  else if (x.type === 'done') { L.state = x.state; Scene.finish(); }
+  else if (x.type === 'error') { U.err = x.message; L.state = null; Scene.queue = []; Scene.finish(); }
+}
+function endLive() {
+  const L = U.live;
+  if (!L) return;
+  U.live = null;
+  if (L.state) { S = L.state; U.pick = {}; }
+  U.thread = L.state ? (L.kind === 'event' ? 'event' : S.cur) : null;
+  Scene.key = null;
+  render();
+}
+
+/* ---------- 말로 조건 바꾸기 ---------- */
+async function say(text) {
+  text = (text || '').trim();
+  if (!text || U.live || U.busy || S.event) return;
+  if (text === t('조건 바꿔서 다시 토론', 'Change conditions and retry')) { startSetup(); return; }
+  U.busy = true;
+  try {
+    const r = await api('tune', {text, invited: U.inv, settings: U.st});
+    U.inv = r.invited; U.st = r.settings;
+    U.tunes.push({text, reply: r.reply, at: (S.attempts || []).length});
+  } catch (e) { U.err = e.message; }
+  U.busy = false;
+  startSetup();
+}
+function startSetup() {
+  if (U.live || S.event) return;
+  if (!U.inv) U.inv = people().filter(p => recOf(p).on);
+  U.setup = true; U.view = 'talk'; U.thread = null; Scene.key = null;
+  render();
+}
+
+/* ---------- 클릭 ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.lang) return load('?lang=' + d.lang).catch(err => { U.err = err.message; render(); });
+  if ('closeOut' in d) { U.closed = true; U.thread = null; return render(); }
+  if ('reset' in d) { Object.assign(U, {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, err: null}); U.seen = new Set(); Scene.key = null; return api('reset', {}).then(() => load()); }
+  if (d.view) { U.view = d.view; if (d.view === 'board' && U.thread === 'live' && !U.live) U.thread = null; return render(); }
+  if ('setup' in d) return startSetup();
+  if ('again' in d) return startSetup();
+  if ('run' in d) return runTalk('talk');
+  if ('evtalk' in d) return runTalk('event');
+  if ('event' in d) return act('event', {}, () => { U.thread = null; U.view = 'board'; });
+  if (d.inv) { U.inv = U.inv.includes(d.inv) ? U.inv.filter(x => x !== d.inv) : people().filter(p => p === d.inv || U.inv.includes(p)); Scene.key = null; return render(); }
+  if (d.set) { const [k, v] = d.set.split('|'); U.st = Object.assign({}, U.st, {[k]: v === '1'}); Scene.key = null; return render(); }
+  if (d.pick) { const [g, id] = d.pick.split('|'); U.pick[g] = id; return render(); }
+  if (d.decide) { const [g, id] = d.decide.split('|'); return act('decide', {group: g, option: id}, () => { U.pick = {}; U.view = 'board'; U.thread = null; }); }
+  if (d.use) return act('use', {i: Number(d.use)}, () => { U.pick = {}; U.view = 'board'; });
+  if (d.thread !== undefined) { U.thread = d.thread === '' ? null : (d.thread === 'live' || d.thread === 'event') ? d.thread : Number(d.thread); if (U.thread !== null && !U.live && d.thread !== 'live') { U.setup = false; } return drawChan(); }
+  if ('close' in d) { U.side = null; return drawSide(); }
+  if (d.doc) { U.side = {kind: 'doc', task: d.doc}; return drawSide(); }
+  if (d.prof) { U.side = {kind: 'profile', who: d.prof}; return drawSide(); }
+  if (d.file) { U.side = {kind: 'file', name: d.file}; return drawSide(); }
+  if (d.ck) { U.side = d.ck === 'profile' ? {kind: 'profile', who: d.cw} : {kind: 'doc', task: d.ct}; return drawSide(); }
+  if (d.say) return say(d.say);
+});
+document.addEventListener('click', e => {
+  const post = e.target.closest('.post[data-post]');
+  if (!post || e.target.closest('button')) return;
+  const td = threadData(U.thread);
+  const m = td && td.msgs[Number(post.dataset.post)];
+  if (!m) return;
+  document.querySelectorAll('.post.sel').forEach(x => x.classList.remove('sel'));
+  post.classList.add('sel');
+  if (U.view !== 'talk') { U.view = 'talk'; drawTabs(); drawPane(); }
+  setTimeout(() => Scene.focus(m), 60);
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'say') return;
+  e.preventDefault();
+  const v = $('#sayin').value; $('#sayin').value = '';
+  say(v);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && U.side) { U.side = null; drawSide(); } });
+load().catch(e => { document.body.insertAdjacentHTML('beforeend', `<p style="padding:20px">${esc(e.message)}</p>`); });
+</script>
+</body>
+</html>

@@ -17,6 +17,16 @@ meta:
   narr: Zoe가 목요일 오후 Q2 통합 QA 스모크를 진행할 수 없대요. 스모크는 다른 적격자에게 넘겨도 되고, 금요일 오전 최종 회귀와 서명은 Zoe가 맡는대요.
   summary: Zoe가 목요일 오후 Q2 스모크를 못 함. 스모크를 누가 맡고 무엇을 옮길지.
   engine_support: Q2 스모크 0.5일을 Ben 또는 Sam에게 넘기는 계획과 S3·B2 시간 이동을 함께 탐색합니다. 카드 기반 동의 단계는 쓰지 않고 공개 토론의 선호·반대·조건을 PM에게 보여 줍니다.
+  free_input: true
+  composer: questions
+  templates:
+  - tag: 질문
+    text: '[업무] 작업은 언제 끝나요?'
+  - tag: 빈 사람
+    text: '[요일 오전/오후]에 비어 있는 사람이 누구예요?'
+  examples:
+  - Q2 통합 QA 작업은 언제 끝나요?
+  - 목요일 오후에 비어 있는 사람이 누구예요?
 people:
 - id: mia
   name: Mia

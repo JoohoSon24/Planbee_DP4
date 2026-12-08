@@ -1,0 +1,30 @@
+title: 날짜별 팀원 보고
+# 하루를 넘기면 그날의 보고가 팀 채널에 올라온다. PM이 '영향 보기'를 누르면
+# change에 적힌 변경을 코드가 보드에 반영하고 (모델이 다시 읽지 않음) 영향 → 계획 → 프록시 토론 → PM 선택으로 이어진다.
+# 시간축: 0=월 09:00, 1.5=화 13:00, 2.5=수 13:00, 3.5=목 13:00, 5=금 18:00
+issues:
+- id: d_tue_zoe
+  task: Q2
+  owner: zoe
+  day_from: 1.5
+  title: 화요일 · Zoe 목요일 오후 부재
+  text: 목요일 오후에 외부 일정이 생겨서 Q2 통합 QA를 못 해요. 금요일 오전부터는 할 수 있어요.
+  change:
+    person: zoe
+    unavailable: [[3.5, 4.0]]
+- id: d_wed_sam
+  task: S2
+  owner: sam
+  day_from: 2.5
+  title: 수요일 · Sam S2 서버 배포 지연
+  text: S2 서버 배포가 예상보다 반나절 더 걸려요.
+  change:
+    extra_days: 0.5
+- id: d_thu_leo
+  task: G3
+  owner: leo
+  day_from: 3.5
+  title: 목요일 · Leo G3 데모 빌드 지연
+  text: 금요일 G3 데모 빌드에 반나절이 더 필요해요.
+  change:
+    extra_days: 0.5

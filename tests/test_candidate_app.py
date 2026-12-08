@@ -175,8 +175,9 @@ def test_pm_revise_keeps_budget_and_uses_new_pool_revision(candidate_env):
     c,factory=candidate_env;r=finish(c,launch(c));used=r['llm_budget']['used']
     result=c.post(f"/runs/{r['id']}/pm-selection",json=dict(action='revise',reason='다른 업무 이동도 비교하고 싶습니다'))
     assert result.status_code==200,result.text
-    changed=result.json();assert changed['status']=='running' and not changed['final_candidates']
-    assert changed['pool_revision']==r['pool_revision']+1 and changed['llm_budget']['used']==used
+    # DPM5: the request is read first (candidate_revise); the plans on screen stay until new ones pass discussion.
+    changed=result.json();assert changed['status']=='running' and changed['step']=='candidate_revise'
+    assert changed['final_candidates']==r['final_candidates'] and changed['llm_budget']['used']==used
     stale=next(x for x in r['candidates'] if x['id']==r['final_candidates'][0])
     assert c.post(f"/runs/{r['id']}/pm-selection",json=dict(action='select',candidate_id=stale['id'],plan_hash=stale['plan_hash'])).status_code==409
 

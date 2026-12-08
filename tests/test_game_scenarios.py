@@ -29,9 +29,9 @@ def start(sid):
 
 
 def test_demo_lists_only_free_input_and_keeps_test_set():
-    assert store.service_demos() == ['m4_g4_free']
+    assert store.service_demos() == IDS + ['m4_g4_free']   # DPM5 sessions: tutorial on ①, then ② and ③
     cfg = yaml.safe_load((ROOT / 'seed' / 'catalog.yaml').read_text(encoding='utf-8'))
-    assert cfg['test_set'] == IDS and cfg['default'] == 'm4_g4_free'
+    assert cfg['test_set'] == IDS and cfg['default'] == 'm4_g1_qa_absence'
 
 
 def test_data_scenarios_pin_card_rules_and_free_input_needs_live():

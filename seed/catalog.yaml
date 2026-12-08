@@ -1,5 +1,8 @@
-default: m4_g4_free
+default: m4_g1_qa_absence
 scenarios:
+- m4_g1_qa_absence
+- m4_g2_art_slip
+- m4_g3_deploy_slot
 - m4_g4_free
 test_set:
 - m4_g1_qa_absence

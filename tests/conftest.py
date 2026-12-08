@@ -10,3 +10,8 @@ def isolate_test_transcripts(tmp_path, monkeypatch):
     monkeypatch.setattr(llm,'_llm',None)
     monkeypatch.setenv('PLANBEE_RUN_ORIGIN','test')
     monkeypatch.setenv('PLANBEE_RUNS_DIR', str(tmp_path / 'runs'))
+    # DPM5 session log: each test writes its own session files and starts with no open session.
+    from app import session_log
+    monkeypatch.setenv('PLANBEE_SESSION_DIR', str(tmp_path / 'sessions'))
+    monkeypatch.setitem(session_log._mem,'session',None)
+    monkeypatch.setitem(session_log._mem,'seen',{})

@@ -139,6 +139,10 @@ def reset(db: Session) -> None:
         db.add(Record(t=r["t"], src=r["src"], who=r.get("who"), text=r["text"], old=r.get("old", False)))
     for i, r in enumerate(data["rules"]):
         db.add(Rule(key=r["key"], label=r["label"], value=r["value"], locked=r.get("locked", True), oi=i))
+    import os
+    if os.environ.get("PLANBEE_SCENARIO_LLM") == "live":
+        # DPM5 sessions: the data scenarios (pinned to Mock for the UI) run with the live model.
+        data["meta"]["llm_mode"] = "live"
     for k, v in data["meta"].items():
         db.add(Meta(key=k, value={"v": v}))
     db.add(Meta(key="decisions", value={"v": 0}))
@@ -506,7 +510,7 @@ def state_json(db: Session) -> dict:
         "week_end": b.week_end,
         "can_previous_day": bool(meta(db,"day_history",[])),
         "demo": {"id": meta(db,"demo",DEMO), "title": meta(db, "title", DEMO), "all": service_demos(), "catalog": demo_catalog(), "engine_support": meta(db,"engine_support",""), "source_task": meta(db,"source_task",None), "normalization_note": meta(db,"normalization_note",""),
-                 "timeline": timeline, "llm_mode": meta(db, "llm_mode", None), "free_input": bool(meta(db, "free_input", False)), "templates": meta(db, "templates", None), "examples": meta(db, "examples", None), "sprint_goal": meta(db, "sprint_goal", None), "issue_reporter": ((load_yaml('feed.yaml').get('issue') or {}).get('records') or [{}])[0].get('who'), "issue_example": (available[0]["text"] if available else "") if timeline else '\n'.join(r['text'] for r in (load_yaml('feed.yaml').get('issue') or {}).get('records',[]))},
+                 "timeline": timeline, "llm_mode": meta(db, "llm_mode", None), "free_input": bool(meta(db, "free_input", False)), "composer": meta(db, "composer", None), "qa": meta(db, "qa", []) or [], "templates": meta(db, "templates", None), "examples": meta(db, "examples", None), "sprint_goal": meta(db, "sprint_goal", None), "issue_reporter": ((load_yaml('feed.yaml').get('issue') or {}).get('records') or [{}])[0].get('who'), "issue_example": ((meta(db, "examples", None) or [""])[0] if timeline.get("posts") else (available[0]["text"] if available else "")) if timeline else '\n'.join(r['text'] for r in (load_yaml('feed.yaml').get('issue') or {}).get('records',[]))},
         "workflow_progress": workflow_progress(db),
         "demo_step": meta(db,"demo_step",None),
         "feed_label": ((load_yaml("feed.yaml").get(meta(db, "phase")) or {}).get("label")
