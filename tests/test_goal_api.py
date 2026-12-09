@@ -8,6 +8,7 @@ def client():
     from app.api import app
     c = TestClient(app)
     c.post('/goal/reset')
+    c.post('/goal/cards/reset')      # 위임카드는 [처음부터]로 지워지지 않으므로 테스트마다 처음 값으로
     return c
 
 

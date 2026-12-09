@@ -8,12 +8,13 @@ import json
 import os
 import time
 
-from . import planner
+from . import cards, planner
 
 BASE = """너는 게임 팀원 {name}({role})을 대신해 일정 토론에 참여하는 프록시 에이전트다.
 네가 아는 것은 아래에 주어진 {name}의 일정(my_week)과 업무 문서(my_docs), 공개된 이슈뿐이다. 주어지지 않은 사실은 지어내지 않고, 다른 사람의 칸이나 업무를 대신 말하지 않는다.
 칸 계산과 답 만들기는 코드가 한다. 너는 {name}의 입장에서 판단하고 말한다. JSON 객체 하나만 출력.
 say 의 모든 문장은 해요체로 끝낸다 (예: "~할 수 있어요", "~해 주세요", "~돼요"). "~다", "~니다", "~어", "~야"로 끝내지 않는다. 날짜는 "목 오전"처럼 주어진 이름 그대로 쓴다.
+facts.my_card 는 {name}이 직접 정한 위임카드다 (어디까지 대신 약속해도 되는지와 남긴 말). 카드 범위를 넘는 약속은 하지 않고, 카드의 note 가 판단과 관련 있으면 그 내용을 반영해 말한다.
 public.situation 이 있으면 그것이 지금 벌어진 일이다. 그 일 때문에 바뀐 점을 먼저 반영해 말한다. 자기를 가리킬 때는 "저/제"를 쓴다 ("나/내"가 아니다). 이슈({issue}이(가) 필수가 된 것)와 마감은 모두가 이미 안다. say 에서 다시 설명하지 않고, 바로 {name}의 일정과 업무 문서에서 나온 판단을 말한다."""
 SYS_DOER = BASE + """
 {name}은 {issue} 일을 할 수 있다. my_candidates 는 {issue}에 쓸 수 있는 {name}의 칸 전부다 (free = 빈 칸, wait = 맡은 업무가 사람 없이 돌아 손이 비는 칸, optional = 선택 업무 칸).
@@ -49,6 +50,7 @@ BASE_EN = """You are a proxy agent speaking for {name} ({role}), a game team mem
 You only know {name}'s schedule (my_week), task docs (my_docs) and the public issue given below. Do not invent facts, and do not speak for other people's slots or tasks.
 Code computes slots and builds the answers. You judge and speak from {name}'s point of view. Output one JSON object only.
 Write say in plain, friendly English, first person, one or two short sentences. Use slot names exactly as given (e.g. "Thu AM").
+facts.my_card is the delegation card {name} set (how far you may commit for them, plus their note). Never commit beyond it, and reflect its note when relevant.
 If public.situation is present, that is what just happened; reflect what it changes first. Everyone already knows the issue ({issue} became a must-have) and the deadline. Do not restate them in say; go straight to {name}'s judgment from their schedule and task docs."""
 EN = dict(
     doer=BASE_EN + """
@@ -101,7 +103,7 @@ def josa(word, pair):
 SYS_TUNE = """너는 Plan Bee의 토론 준비 도우미다. PM이 토론 설정을 말로 바꾸면, 그 말을 아래 설정 변경으로 옮긴다.
 facts.people 은 부를 수 있는 사람(id와 이름), facts.settings 는 지금 설정이다.
 설정: invite(부를 사람 id 목록), must(꼭 참여: 할 수 있는 일이 있으면 답에 반드시 들어가는 사람 id), wait(사람 없이 도는 시간에 일을 넣어도 되는가, true/false),
-reduce(랭킹 범위를 줄인 답도 보여 줄까, true/false), prefer('fast' 빨리 끝내기 | 'even' 부담 고르게).
+reduce(새로 들어온 일의 범위를 줄인 답도 보여 줄까, true/false), prefer('fast' 빨리 끝내기 | 'even' 부담 고르게).
 PM이 말하지 않은 설정은 null 로 둔다. 꼭 참여로 정한 사람은 invite 에도 넣는다. 이름은 facts.people 의 id 로 바꾼다.
 사람 이름은 한글로 쓰여도(미아, 레오, 샘, 벤, 조이) 같은 사람이다.
 "빈 시간·렌더·자동 확인 시간을 건드리지 말라"는 wait=false, "나눠서·여러 명이"는 prefer='even', "기능을 빼도·줄여도 된다"는 reduce=true 다.
@@ -166,7 +168,7 @@ class MockAsk:
             if wait:
                 say.append(f"{wait['label']}에는 {josa(wait['task_name'], '이가')} 혼자 돌아서 그때 시작할 수 있어요. 다만 문제가 나오면 그 칸에 대응해야 해요.")
             if opt:
-                say.append(f"{josa(opt['task_name'], '을를')} 미루면 그 칸에서 랭킹 일을 맡을 수 있어요.")
+                say.append(f"{josa(opt['task_name'], '을를')} 미루면 그 칸에서 {facts['public'].get('issue_name', '이')} 일을 맡을 수 있어요.")
             return dict(stance='조건부' if wait or opt else '가능', say=' '.join(say) or '빈 칸에 할 수 있어요.',
                         wait_concern='문제가 나오면 그 칸에 대응해야 해서 밀릴 수 있어요' if wait else None, defer_order=list(facts.get('optional_todos') or []))
         if kind == 'cond':
@@ -356,9 +358,10 @@ def _fix_doer(sc, p, say, cands, situation=False):
             continue
         if any(w in x for w in ('미루', 'defer')):
             for l in labels:
-                x = re.sub(re.escape(l) + r'(?:에|부터|에서)?\s*', '', x)
+                x = re.sub(re.escape(l) + r'(?:에서도|에도|부터|에서|에)?\s*', '', x)
         keep.append(_LEAD.sub('', x).strip())
-    keep = [k for k in keep if k]
+    keep = list(dict.fromkeys(k for k in keep if k))           # 같은 문장이 두 번 남지 않게
+    keep = [k for i, k in enumerate(keep) if not any(j[:14] == k[:14] for j in keep[:i])]     # 앞부분이 같은 거의 같은 문장도 하나만
     head = []
     if situation and sc.get('event', {}).get('who') == p:
         ev = sc['event']
@@ -390,19 +393,21 @@ def discuss(sc, invited, asker=None, settings=None, situation=None, emit=None):
     P, T, L = sc['people'], sc['tasks'], sc['slot_labels']
     issue = sc['issue']['task']
     todo_name = {t['id']: t['name'] for t in issue['todos']}
-    can = {p: any(p in t['can_do'] for t in issue['todos']) for p in invited}
+    can = {p: any(p in t['can_do'] for t in issue['todos']) and cards.of(sc, p)['take_new'] for p in invited}     # 카드에서 새 일을 안 받으면 할 사람이 아니다
     en = sc.get('lang') == 'en'
     PROMPT = EN if en else dict(doer=SYS_DOER, cond=SYS_COND, ask=SYS_ASK, backup=SYS_R2_BACKUP, ack=SYS_R2_ACK)
     fmt = lambda kind, p: PROMPT[kind].format(name=P[p]['name'], role=P[p]['role'], issue=issue['name'])
     cands = {p: [dict(c, label=L[c['slot']], **({'task_name': T[c['task']]['name']} if c.get('task') else {})) for c in planner.candidates(sc, p, st['wait'])] for p in invited}
     rules_text = ([] if st['wait'] else [K(sc, '사람 없이 도는 시간(대기 칸)은 비워 둔다. 그 시간에 일을 넣지 않는다.', 'Keep unattended time free. Do not put work in it.')]) + \
         ([K(sc, f"{P[m]['name']}은 꼭 참여한다.", f"{P[m]['name']} must take part.") for m in st['must'] if m in P])
-    public = dict(issue=sc['issue']['text'], **({'situation': situation} if situation else {}), deadline=K(sc, f"{L[sc['deadline']]} 칸까지", f"through the {L[sc['deadline']]} slot"), todos=[dict(name=t['name'], slots=t['slots']) for t in issue['todos']])
+    public = dict(issue=sc['issue']['text'], issue_name=issue['name'], **({'situation': situation} if situation else {}), deadline=K(sc, f"{L[sc['deadline']]} 칸까지", f"through the {L[sc['deadline']]} slot"), todos=[dict(name=t['name'], slots=t['slots']) for t in issue['todos']])
 
     def base(p):
         week = [dict(slot=L[s], task=T[tid]['name'] if tid else None, state=state) for s, (tid, state) in zip(sc['slots'], sc['lanes'][p])]
         docs = [dict(name=t['name'], kind=t['kind'], note=t['note'], todos=list(t['todos'])) for t in T.values() if t['owner'] == p]
-        return dict(me=p, me_name=P[p]['name'], lang=sc.get('lang', 'ko'), public=public, my_week=week, my_docs=docs)
+        c = cards.of(sc, p)
+        return dict(me=p, me_name=P[p]['name'], lang=sc.get('lang', 'ko'), public=public, my_week=week, my_docs=docs,
+                    my_card=dict(rules=cards.summary(sc, p), note=c['note'] or None))
 
     def r1(p):
         link = sc.get('links', {}).get(p)
@@ -417,6 +422,8 @@ def discuss(sc, invited, asker=None, settings=None, situation=None, emit=None):
             facts = dict(base(p), my_link=dict(task=T[link['task']]['name'], relation=link['relation']))
             if link.get('ways'):
                 facts['ways'] = [dict(way=w['way'], my_slots=w['my_slots'], tradeoff=w['tradeoff']) for w in link['ways']]
+        elif any(p in t['can_do'] for t in issue['todos']):            # 할 수는 있지만 카드에서 새 일을 받지 않기로 함
+            return p, dict(role='none', say=K(sc, '제 위임카드에서 이번에는 새 일을 받지 않기로 했어요.', "My delegation card says I'm not taking new work this time."), by='code')
         else:
             return p, dict(role='none', say=K(sc, f"맡은 일 중에 {josa(issue['name'], '와과')} 이어진 게 없어요.", f"None of my tasks touch the {issue['name'].lower()}."), by='code')
         out = ask_polite(asker, fmt(kind, p), facts, kind)
@@ -610,7 +617,7 @@ def discuss(sc, invited, asker=None, settings=None, situation=None, emit=None):
     for p in invited:
         link = sc.get('links', {}).get(p)
         if opts and link and link.get('ways'):
-            decisions.append(dict(group='test', asked_by=p, question=_str(R1[p].get('ask_pm')) or K(sc, '랭킹을 어떻게 확인할까요?', f"How should we verify the {issue['name'].lower()}?"),
+            decisions.append(dict(group='test', asked_by=p, question=_str(R1[p].get('ask_pm')) or K(sc, f"{josa(issue['name'], '을를')} 어떻게 확인할까요?", f"How should we verify the {issue['name'].lower()}?"),
                                   options=[dict(id=w['id'], title=w.get('title') or w['way'], way=w['way'], risk=w.get('concern'), who=p, my_slots=w['my_slots'],
                                                 demo_effect=K(sc, josa(', '.join(w['deferred']), '이가') + ' 줄어요', 'Cuts ' + ', '.join(w['deferred'])) if w['deferred'] else K(sc, '데모는 그대로예요', 'The demo is unchanged')) for w in link['ways']]))
 

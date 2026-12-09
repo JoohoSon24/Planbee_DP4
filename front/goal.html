@@ -118,6 +118,12 @@ button.chip:hover{background:#353028}
 .dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:dot 1.2s ease-in-out infinite}
 .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
 @keyframes dot{0%,100%{opacity:.25}50%{opacity:1}}
+/* 이슈 입력 (첫 화면) */
+.issueform{display:flex;flex-direction:column;gap:8px;align-self:stretch}
+.issueform textarea{min-height:76px;resize:vertical;border-radius:10px;border:1.5px solid var(--honey);background:var(--bg);color:var(--ink);padding:10px 12px;font:inherit;font-size:14px;line-height:1.55}
+.issueform textarea::placeholder{color:var(--faint)}
+.issueform .row{display:flex;gap:8px;align-items:center}.issueform .row small{color:var(--faint);font-size:12px;margin-right:auto}
+.preset{display:flex;flex-direction:column;gap:6px;align-self:stretch;opacity:.85}
 /* composer */
 .comp{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--line)}
 .comp .chips button{font-size:12.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--soft)}
@@ -134,6 +140,20 @@ button.chip:hover{background:#353028}
 .side .sh small{font-size:12.5px;color:var(--faint)}.side .sh b{flex:1;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side .x{width:36px;height:36px;border-radius:8px;border:0;background:none;display:grid;place-items:center}.side .x:hover{background:var(--chip)}
 .side .sbody{flex:1;min-height:0;overflow-y:auto;padding:16px 20px 24px;display:flex;flex-direction:column;gap:18px}
+.cardtabs{display:flex;gap:4px;flex-wrap:wrap}.cardtabs button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 4px;border-radius:999px;border:1px solid var(--line);background:none;font-size:13px;color:var(--soft)}
+.cardtabs button .tav{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--tile);font-size:11px;font-weight:600}.cardtabs button[aria-pressed="true"]{border-color:var(--honey);color:var(--ink);background:var(--chip)}
+.cardtabs button i{width:6px;height:6px;border-radius:50%;background:var(--honey)}
+.cfield{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.cfield .chead{display:flex;align-items:center;gap:10px}.cfield .chead b{flex:1;font-size:14px;font-weight:600}.cfield p{font-size:12.5px;color:var(--muted);line-height:1.5}
+.tg{position:relative;width:40px;height:22px;border-radius:999px;border:0;background:var(--dim);flex:none;transition:background .15s}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--ink);transition:transform .15s}
+.tg[aria-pressed="true"]{background:var(--honey)}.tg[aria-pressed="true"]::after{transform:translateX(18px);background:#1a1814}
+.stp{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden}.stp button{width:30px;height:28px;border:0;background:var(--chip);font-size:15px}.stp output{min-width:64px;text-align:center;font-size:13px;font-weight:600}
+.slotchips{display:flex;flex-wrap:wrap;gap:5px}.slotchips button{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:none;font-size:12.5px;color:var(--soft)}
+.slotchips button[aria-pressed="true"]{border-color:#e08468;background:#45251d;color:var(--ink);text-decoration:line-through}
+.cfield textarea{min-height:64px;resize:vertical;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 10px;font:inherit;font-size:13.5px;line-height:1.5}
+.cardfoot{display:flex;align-items:center;gap:8px}.cardfoot small{flex:1;font-size:12px;color:var(--faint)}
+.cardsum{font-size:13px;color:var(--soft);line-height:1.55}
 .side h3{font-size:12.5px;color:var(--muted);font-weight:500;margin-bottom:8px}
 .side .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .todo{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line2);font-size:14px}
@@ -300,7 +320,7 @@ button.chip:hover{background:#353028}
 <script>
 /* ---------- 바탕 ---------- */
 let S = null;
-const U = {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, seen: new Set(), err: null, busy: false};
+const U = {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, seen: new Set(), err: null, busy: false, issueTries: [], issueWait: null, issueDraft: ''};
 const ORDER = ['mia', 'leo', 'sam', 'ben', 'zoe'];
 const ST0 = () => ({wait: true, reduce: false, must: [], prefer: 'fast'});
 const $ = s => document.querySelector(s);
@@ -367,8 +387,49 @@ function settingsChips(st, inv) {
   (st.must || []).forEach(m => out.push(t(`${P(m).name} 꼭 포함`, `${P(m).name} must join`)));
   return out;
 }
+/* 이슈: PM이 자유롭게 쓰거나 예시 이슈를 고른다. 정하기 전에는 토론을 열 수 없다. */
+const IS = () => S.issue_state || {set: true, source: 'preset'};
+const issueSet = () => !!IS().set;
+const EXAMPLES = () => [t('LV-1 스테이지3 배치가 반나절 더 걸려요.', 'LV-1 Stage 3 layout needs another half-day.'), t('퍼블리셔가 데일리 보상 팝업을 금요일 데모에 꼭 넣어 달래요. 서버에서 보상을 주고 화면에 팝업을 띄워야 해요.', "The publisher wants a daily reward popup in Friday's demo. The server grants the reward and the screen shows a popup."),
+  t('유저 신고하기 버튼을 넣어야 해요. 신고 내용은 서버에 저장돼야 해요.', 'We need a report-player button. Reports have to be saved on the server.')];
+function issueIntro() {
+  const E = [], pr = IS().preset || {};
+  E.push(beeMsg('ask-issue', `<p class="txt">${t('이번 스프린트에 어떤 변경이 들어왔나요? 자유롭게 적어 주세요. 새 기능, 필수가 된 항목, 기존 업무가 늘어난 것(예: LV-1이 반나절 더 걸려요) 모두 돼요.', 'What changed this sprint? Write it freely: a new feature, something that became a must-have, or an existing task that grew (e.g. LV-1 needs another half-day).')}</p>
+    <form class="issueform" id="issueform"><label class="sr" for="issuein">${t('이슈', 'Issue')}</label><textarea id="issuein" placeholder="${t('예: LV-1 스테이지3 배치가 반나절 더 걸려요 / 신고 버튼을 넣어야 해요', 'e.g. LV-1 needs another half-day / we need a report button')}" ${U.busy ? 'disabled' : ''}>${esc(U.issueDraft)}</textarea>
+      <span class="row"><small>${t('Enter로 보내기 · Shift+Enter 줄바꿈', 'Enter to send · Shift+Enter for a new line')}</small><button type="submit" class="btn hy" ${U.busy ? 'disabled' : ''}>${t('이 이슈로 시작', 'Start with this issue')}</button></span></form>
+    <span class="time">${t('예문 (누르면 위 칸에 들어가요)', 'Examples (fill the box above)')}</span>
+    <span class="chips">${EXAMPLES().map(x => `<button type="button" class="chip" data-fill="${esc(x)}">${esc(x.length > 30 ? x.slice(0, 29) + '…' : x)}</button>`).join('')}</span>
+    <details class="preset"><summary class="time" style="cursor:pointer">${t('또는 준비된 예시 이슈 쓰기 (퍼블리셔 · 랭킹)', 'Or use the prepared example (publisher · leaderboard)')}</summary>
+      <div class="quote"><small>${esc(pr.sender || '')}</small><b>${esc(pr.name || '')}</b><span class="txt">${esc(pr.text || '')}</span></div>
+      <button type="button" class="btn" data-preset style="align-self:flex-start">${t('예시 이슈로 하기', 'Use the example')}</button></details>`));
+  U.issueTries.forEach((x, k) => { E.push(meMsg(`it${k}`, x.text)); E.push(beeMsg(`iq${k}`, `<p class="txt">${esc(x.question)}</p>${k === U.issueTries.length - 1 ? `<button type="button" class="btn" data-force="${k}" style="align-self:flex-start">${t('그래도 새 일로 넣기', 'Add it as new work anyway')}</button>` : ''}`)); });
+  if (U.issueWait) { E.push(meMsg(`iw${U.issueTries.length}`, U.issueWait)); E.push(beeMsg(`iwb${U.issueTries.length}`, `<div class="thinking"><span class="dots"><i></i><i></i><i></i></span>${t('이슈를 읽는 중', 'Reading the issue')}</div>`)); }
+  return E;
+}
+function issueRead() {
+  const sp = IS().spec || {}, is = issue();
+  const who = x => (x.can_do || []).map(p => P(p).name).join(', ');
+  const todos = (is.todos || []).map(x => `<li class="chg"><span><span class="mono">${esc(x.code)}</span> ${esc(x.name)} · ${t(`반나절 ${x.slots}개`, `${x.slots} half-day${x.slots > 1 ? 's' : ''}`)} · ${t('할 수 있는 사람', 'can do')}: ${esc(who(x))}${x.finishes_after ? ` · ${t(`${todoOf(x.finishes_after).name} 다음에 마무리`, `wraps up after ${todoOf(x.finishes_after).name}`)}` : ''}</span></li>`).join('');
+  const deps = (S.deps || []).map(d => `<li class="ok"><span>${esc(P(d.who).name)} · ${esc((docOf(d.dst) || {}).name || d.dst)}: ${esc(d.text)}</span></li>`).join('');
+  return beeMsg('issue-read', `<p class="txt">${t(`이렇게 이해했어요. <b>${esc(is.name)}</b>을(를) ${esc(label(S.scenario.deadline))} 마감 빌드에 새로 넣어야 해요.`, `Here's how I read it: <b>${esc(is.name)}</b> has to go into the build due ${esc(label(S.scenario.deadline))}.`)}${sp.summary ? ` <span class="s">${esc(sp.summary)}</span>` : ''}</p>
+    <span class="time">${t('할 일', 'To-dos')}</span><ul class="facts">${todos}</ul>
+    ${deps ? `<span class="time">${t('이어진 업무', 'Linked tasks')}</span><ul class="facts">${deps}</ul>` : ''}
+    <span class="time">${sp.by === 'model' ? t('모델이 읽고 코드가 보드 기준으로 검사했어요', 'Read by the model, checked against the board by code') : t('모델 없이 낱말로 읽었어요', 'Read by keywords (no model)')}</span>
+    ${!locked() ? `<button type="button" class="btn" data-reissue style="align-self:flex-start">${t('다시 쓰기', 'Rewrite')}</button>` : ''}`);
+}
+async function sendIssue(text, preset, force) {
+  if (U.busy || U.live) return;
+  U.busy = true; U.err = null; U.issueWait = preset ? null : text; render();
+  try {
+    const r = await api('issue', preset ? {preset: true} : {text, force: !!force});
+    if (r.issue_reply) { U.issueTries.push({text, question: r.issue_reply.question}); U.issueDraft = text; }
+    S = r; U.inv = people().filter(p => recOf(p).on);
+  } catch (e) { U.err = e.message; }
+  U.busy = false; U.issueWait = null; render();
+}
+const noEvent = () => IS().source === 'custom';      // 직접 쓴 이슈: 목 오전 사건 단계 없이 확정 → 끝
 const resolved = () => !!(S && S.event && (!S.event.decision || S.event.choice));
-function stepNow() { if (U.closed) return 5; if (S.event) return 4; if (S.phase === 'done' && !U.live) return 3; if (S.talk || U.live || U.setup) return 2; return 1; }
+function stepNow() { if (U.closed) return noEvent() ? 4 : 5; if (S.event) return 4; if (S.phase === 'done' && !U.live) return 3; if (S.talk || U.live || U.setup) return 2; return 1; }
 function rankWhere() {
   const out = {};
   Object.entries(S.lanes).forEach(([p, l]) => l.forEach(c => { if (c.task === issue().task) { const k = (todoOf(c.todo).code || '') + ' ' + (todoOf(c.todo).name || c.label); (out[k] = out[k] || {p, slots: []}).slots.push(label(c.slot)); } }));
@@ -390,11 +451,11 @@ function render() {
 }
 /* ---------- 위 막대 ---------- */
 function stepsHTML() {
-  const names = [t('목표 변경', 'Goal change'), t('토론', 'Talk'), t('확정', 'Decide'), esc(label(S.scenario.event ? S.scenario.event.slot : S.today)), t('끝', 'Done')], now = stepNow();
+  const names = [t('목표 변경', 'Goal change'), t('토론', 'Talk'), t('확정', 'Decide'), ...(noEvent() ? [] : [esc(label(S.scenario.event ? S.scenario.event.slot : S.today))]), t('끝', 'Done')], now = stepNow();
   return `<ol class="steps" aria-label="${t('데모 단계', 'Demo steps')}">${names.map((n, i) => `<li class="${i + 1 < now ? 'done' : i + 1 === now ? 'cur' : ''}"${i + 1 === now ? ' aria-current="step"' : ''}><i>${i + 1 < now ? '✓' : i + 1}</i><span>${n}</span></li>`).join('')}</ol>`;
 }
 function drawTop() {
-  const lang = locked()
+  const lang = (locked() || IS().source === 'custom')
     ? `<span class="lock" title="${t('언어는 시작할 때 정해요. 바꾸려면 처음부터', 'Language is set at the start. Use Start over to change it')}">${ICON.lock}${S.lang.toUpperCase()}</span>`
     : `<div class="seg" role="group" aria-label="${t('언어', 'Language')}"><button type="button" aria-pressed="${S.lang === 'ko'}" data-lang="ko">KO</button><button type="button" aria-pressed="${S.lang === 'en'}" data-lang="en">EN</button></div>`;
   $('#top').innerHTML = `<span class="brand">${LOGO}Plan Bee</span><span class="slash">/</span>
@@ -415,13 +476,19 @@ function talkTitle(i) { return t(`토론 ${i + 1}`, `Talk ${i + 1}`); }
 function feed() {
   const E = [], req = S.scenario.request;
   E.push({key: 'd0', html: `<div class="daysep">${esc(label(slots()[0].id))}</div>`});
-  if (req) {
+  if (!issueSet()) {
+    E.push(...issueIntro());
+    if (U.err) E.push(beeMsg(`err${Date.now()}`, `<span class="hd"><span class="status bad">${t('오류', 'Error')}</span></span><p class="txt s">${esc(U.err)}</p>`));
+    return E;
+  }
+  if (req && req.from_pm) { E.push(meMsg('issue-me', req.text)); E.push(issueRead()); }
+  if (req && !req.from_pm) {
     E.push(appMsg('mail', `<span class="appav">${ICON.mail}</span>`, t('메일 연동', 'Mail sync'), '', `<p class="txt s">${t(`새 이슈 #${req.issue}가 들어왔어요.`, `New issue #${req.issue} came in.`)}</p>
       <div class="quote"><small>${esc(req.sender)}</small><b>${esc(req.subject)}</b><span class="txt">${esc(req.text)}</span>${(req.files || []).map(fileBtn).join('')}</div>`));
   }
   const imp = (S.impacted || []).filter(x => docOf(x));
   const startBtn = !locked() && !U.setup ? `<button type="button" class="btn hy" data-setup style="align-self:flex-start">${t('토론 시작', 'Start a talk')}</button>` : '';
-  E.push(beeMsg('goal', `<p class="txt">${t(`<b>${esc(issue().name)}</b> 우선순위가 P1 → P0으로 바뀌었어요. ${esc(label(S.scenario.deadline))} 마감 빌드에 꼭 들어가야 하는데 아직 담당자가 없어요.`, `<b>${esc(issue().name)}</b> moved from P1 to P0. It must make the build due ${esc(label(S.scenario.deadline))}, and nobody owns it yet.`)}</p>
+  E.push(beeMsg('goal', `<p class="txt">${IS().source === 'custom' ? t(`<b>${esc(issue().name)}</b>을(를) 맡을 사람과 일정이 아직 없어요. 토론을 열면 할 수 있는 사람과 이어진 업무 담당의 에이전트가 의견을 내요.`, `Nobody owns the <b>${esc(issue().name)}</b> yet. Start a talk and the agents of people who can do it, and of linked tasks, weigh in.`) : t(`<b>${esc(issue().name)}</b> 우선순위가 P1 → P0으로 바뀌었어요. ${esc(label(S.scenario.deadline))} 마감 빌드에 꼭 들어가야 하는데 아직 담당자가 없어요.`, `<b>${esc(issue().name)}</b> moved from P1 to P0. It must make the build due ${esc(label(S.scenario.deadline))}, and nobody owns it yet.`)}</p>
     <span class="time">${t('영향받는 업무', 'Affected tasks')}</span>
     <span class="chips">${imp.slice(0, 4).map(x => `<button type="button" class="chip" data-doc="${x}"><span class="mono">${esc(codeOf(x))}</span>${esc(docOf(x).name)}</button>`).join('')}${imp.length > 4 ? `<span class="chip" style="background:none">${t(`외 ${imp.length - 4}개`, `+${imp.length - 4} more`)}</span>` : ''}</span>${startBtn}`));
   const tunesAt = i => U.tunes.filter(x => x.at === i).forEach((x, k) => { E.push(meMsg(`tm${i}-${k}`, x.text)); E.push(beeMsg(`tr${i}-${k}`, `<p class="txt">${esc(x.reply)}</p>`)); });
@@ -440,7 +507,10 @@ function feed() {
       <span class="chips">${settingsChips(U.live.settings).map(x => `<span class="chip">${esc(x)}</span>`).join('')}</span>
       ${threadRow('live', U.live.shown.length, U.live.invited, t('진행 중', 'In progress'))}`));
   }
-  if (S.phase === 'done' && !S.event) {
+  if (S.phase === 'done' && !S.event && noEvent()) {
+    if (!U.closed) E.push(beeMsg('fin0', `<span class="time">${t('남은 일 · 바뀐 일정을 팀에 알리기', 'Left to do · tell the team')}</span><button type="button" class="btn hy" data-close-out style="align-self:flex-start">${t('팀에 알리고 마치기', 'Tell the team and finish')}</button>`));
+    else E.push(...endMsgs());
+  } else if (S.phase === 'done' && !S.event) {
     E.push({key: 'jump', html: `<div class="scen"><b>${t('시나리오', 'SCENARIO')}</b><span>${t('시간을 앞으로 돌려 봐요', 'Move the clock forward')}</span><button type="button" class="btn" data-event>${esc(label(S.scenario.event ? S.scenario.event.slot : S.today))}${t('으로', '')} ▸</button></div>`});
   }
   if (S.event) E.push(...eventMsgs());
@@ -496,11 +566,11 @@ function endMsgs() {
   const E = [], who = notified();
   E.push(beeMsg('told', `<p class="txt">${t('팀에 알렸어요.', 'Told the team.')} ${who.map(p => `<span class="mention">@${esc(P(p).name)}</span>`).join(' ')}</p>`));
   const atts = S.attempts || [], ch = decisions().map(x => x.options.find(o => o.id === S.choices[x.group])).filter(Boolean), ev = S.event;
-  const evo = ev.decision ? (ev.decision.options.find(o => o.id === ev.choice) || {}).title : t('겹침 없음 · 계획 유지', 'No clash · plan holds');
+  const evo = !ev ? '' : ev.decision ? (ev.decision.options.find(o => o.id === ev.choice) || {}).title : t('겹침 없음 · 계획 유지', 'No clash · plan holds');
   const rows = [[label(slots()[0].id), t(`이슈 #${(S.scenario.request || {}).issue} 접수`, `Issue #${(S.scenario.request || {}).issue} in`)],
-    [t('토론', 'Talk'), t(`${atts.length + (ev.talk ? 1 : 0)}번`, `${atts.length + (ev.talk ? 1 : 0)}×`)],
+    [t('토론', 'Talk'), t(`${atts.length + (ev && ev.talk ? 1 : 0)}번`, `${atts.length + (ev && ev.talk ? 1 : 0)}×`)],
     [t('확정', 'Decided'), ch.map(o => o.title).join(' · ')],
-    [label(ev.slot), evo],
+    ...(ev ? [[label(ev.slot), evo]] : []),
     [t('공유', 'Shared'), who.map(p => P(p).name).join(' · ')]];
   E.push(beeMsg('fin', `<p class="txt">${t(`이슈 #${(S.scenario.request || {}).issue} 처리를 마쳤어요.`, `Issue #${(S.scenario.request || {}).issue} is handled.`)}</p><ol class="recap">${rows.map(([a, b]) => `<li><small>${esc(a)}</small><span>${esc(b)}</span></li>`).join('')}</ol>`));
   E.push({key: 'again', html: `<div class="scen"><b>${t('시나리오', 'SCENARIO')}</b><span>${t('데모 끝', 'End of the demo')}</span><button type="button" class="btn" data-reset>${t('처음부터 다시', 'Start over')} ▸</button></div>`});
@@ -552,9 +622,9 @@ function drawChan() {
 }
 function composer() {
   const off = !!U.live || !!S.event || U.busy;
-  const chips = U.setup || !S.talk ? [t('자동 진행 시간 비워 두기', 'Keep unattended time free'), t('범위 줄인 제안도 보기', 'Show reduced scope too')] : [t('조건 바꿔서 다시 토론', 'Change conditions and retry')];
+  const chips = !issueSet() ? [] : U.setup || !S.talk ? [t('자동 진행 시간 비워 두기', 'Keep unattended time free'), t('범위 줄인 제안도 보기', 'Show reduced scope too')] : [t('조건 바꿔서 다시 토론', 'Change conditions and retry')];
   return `<div class="comp"><span class="chips">${off ? '' : chips.map(c => `<button type="button" data-say="${esc(c)}">${esc(c)}</button>`).join('')}</span>
-    <form id="say"><label class="sr" for="sayin">${t('Plan Bee에게 말하기', 'Message Plan Bee')}</label><input id="sayin" autocomplete="off" placeholder="${off ? t('지금은 입력할 수 없어요', 'Input is paused') : t('Plan Bee에게 말하기 · 예: Ben 꼭 포함', 'Message Plan Bee · e.g. Ben must join')}" ${off ? 'disabled' : ''}><button type="submit" class="send" aria-label="${t('보내기', 'Send')}" ${off ? 'disabled' : ''}>${ICON.send}</button></form></div>`;
+    <form id="say"><label class="sr" for="sayin">${t('Plan Bee에게 말하기', 'Message Plan Bee')}</label><input id="sayin" autocomplete="off" placeholder="${off ? t('지금은 입력할 수 없어요', 'Input is paused') : !issueSet() ? t('이슈를 자유롭게 쓰기 · 예: 신고 버튼을 넣어야 해요', 'Write the issue · e.g. we need a report button') : !(S.attempts || []).length && !S.talk ? t('조건 말하기(예: Ben 꼭 포함) 또는 새 이슈 쓰기', 'Say a condition (e.g. Ben must join) or write a new issue') : t('Plan Bee에게 말하기 · 예: Ben 꼭 포함', 'Message Plan Bee · e.g. Ben must join')}" ${off ? 'disabled' : ''}><button type="submit" class="send" aria-label="${t('보내기', 'Send')}" ${off ? 'disabled' : ''}>${ICON.send}</button></form></div>`;
 }
 
 /* 업무 · 프로필 패널 (오른쪽) */
@@ -581,7 +651,32 @@ function sideHTML() {
       <div class="meta"><span class="chip">${esc(P(s.who).role || '')}</span></div>
       <section><h3>${t('이번 스프린트 일정', 'This sprint')}</h3><div class="week">${lane.map((c, i) => `<i class="${!c.task && c.state === 'free' ? 'free' : c.state === 'wait' ? 'wait' : ''}${i < ti ? ' past' : ''}" title="${esc(label(c.slot))} · ${esc(c.name || t('비어 있음', 'open'))}"></i>`).join('')}</div>
         <div class="weekl">${lane.map(c => `<span>${esc(label(c.slot).replace(' ', '\n'))}</span>`).join('')}</div></section>
+      <section><h3>${t('위임카드', 'Delegation card')}</h3><p class="cardsum">${esc(((S.cards || {})[s.who] || {}).summary || '')}</p><button type="button" class="btn" data-card="${s.who}" style="margin-top:8px">${t('위임카드 열기', 'Open card')}</button></section>
       <section><h3>${t('맡은 업무', 'Tasks')}</h3>${mine.map(d => `<button type="button" class="todo" data-doc="${d.id}" style="width:100%;border-left:0;border-right:0;border-bottom:0;background:none;text-align:left"><span class="mono" style="flex:none;font-size:12px">${esc(d.code)}</span><span>${esc(d.name)}</span><small>${d.kind === 'optional' ? t('선택', 'optional') : ''}</small></button>`).join('')}</section></div></div>`;
+  }
+  if (s.kind === 'card') {
+    const p = s.who, c = (S.cards || {})[p];
+    if (!c) return '';
+    const off = !!U.live, dis = off ? 'disabled' : '';
+    const ti = idx(S.today), di = idx(S.scenario.deadline), sl = slots().filter((x, i) => i >= ti && i <= di);
+    const tg = (k, on) => `<button type="button" class="tg" aria-pressed="${!!on}" aria-label="${esc(k)}" data-cardset="${p}|${k}|${on ? 0 : 1}" ${dis}></button>`;
+    const field = (title, help, ctrl, body = '') => `<div class="cfield"><span class="chead"><b>${title}</b>${ctrl}</span><p>${help}</p>${body}</div>`;
+    const tabs = people().map(q => `<button type="button" aria-pressed="${q === p}" data-card="${q}"><span class="tav">${initial(q)}</span>${esc(P(q).name)}${(S.cards[q] || {}).is_default ? '' : `<i title="${t('기본값에서 바뀜', 'Changed from default')}"></i>`}</button>`).join('');
+    const nt = c.take_new;
+    return `<div class="side">${head(t('위임카드', 'Delegation card'), `${esc(P(p).name)} · ${esc(P(p).role || '')}`)}<div class="sbody">
+      <div class="cardtabs" role="tablist">${tabs}</div>
+      <p class="cardsum">${t(`${esc(P(p).name)}의 에이전트가 새 일을 두고 어디까지 대신 약속해도 되는지예요. 코드가 이 범위 안의 칸만 후보로 써요.`, `How far ${esc(P(p).name)}'s agent may commit for them on new work. Code only uses slots inside this card.`)}</p>
+      ${field(t('새 일 맡기', 'Take new work'), t('끄면 할 수 있는 일이 있어도 이 사람에게 맡기는 답은 찾지 않아요.', 'Off: no answer hands new work to this person.'), tg('take_new', nt))}
+      ${field(t('새 일에 쓸 칸', 'Slots for new work'), t('새 일에 쓸 수 있는 반나절 칸 수의 최대치예요.', 'The most half-days this person gives to new work.'),
+        `<span class="stp"><button type="button" data-cardset="${p}|max_slots|${Math.max(0, c.max_slots - 1)}" ${dis || (!nt ? 'disabled' : '')} aria-label="-">−</button><output>${t(`반나절 ${c.max_slots}`, `${c.max_slots} half-day${c.max_slots === 1 ? '' : 's'}`)}</output><button type="button" data-cardset="${p}|max_slots|${Math.min(4, c.max_slots + 1)}" ${dis || (!nt ? 'disabled' : '')} aria-label="+">+</button></span>`)}
+      ${field(t('자동 진행 시간 쓰기', 'Use unattended time'), t('내 업무가 사람 없이 도는 동안(렌더, 자동 확인 등) 새 일을 넣어도 되는지예요.', 'Whether new work may go into time when my task runs by itself (render, auto-check…).'), tg('use_wait', c.use_wait))}
+      ${field(t('선택 업무 미루기', 'Defer optional work'), t('내 선택 업무를 다음 스프린트로 미루고 그 칸을 내줘도 되는지예요.', 'Whether my optional work may slip to free its slots.'), tg('defer_optional', c.defer_optional))}
+      ${field(t('안 되는 칸', 'Not available'), t('새 일을 넣으면 안 되는 칸을 눌러 표시해요.', 'Tap the slots new work must not use.'), '',
+        `<span class="slotchips">${sl.map(x => `<button type="button" aria-pressed="${c.blocked.includes(x.id)}" data-cardslot="${p}|${x.id}" ${dis}>${esc(x.label)}</button>`).join('')}</span>`)}
+      ${field(t('에이전트에게 남기는 말', 'Note to my agent'), t('토론에서 내 에이전트가 참고해요.', 'My agent reads this during the talk.'), '',
+        `<textarea id="cardnote" data-cardnote="${p}" ${dis}>${esc(c.note)}</textarea>`)}
+      <div class="cardfoot"><small>${off ? t('토론 중에는 바꿀 수 없어요', 'Locked during a talk') : (S.talk ? t('바꾼 카드는 다음 토론부터 적용돼요', 'Changes apply from the next talk') : t('바꾸면 바로 저장돼요', 'Changes save right away'))}${c.is_default ? ' · ' + t('기본값', 'default') : ''}</small>
+        <button type="button" class="btn" data-cardreset="${p}" ${dis || (c.is_default ? 'disabled' : '')}>${t('기본값으로', 'Reset to default')}</button></div></div></div>`;
   }
   if (s.kind === 'file') {
     return `<div class="side">${head(t('첨부 파일', 'File'), esc(s.name))}<div class="sbody"><p class="txt s">${t('연동된 파일이에요. 미리보기는 원본 앱에서 열어요.', 'A synced file. Open it in its source app to preview.')}</p></div></div>`;
@@ -596,7 +691,7 @@ function drawTabs() {
       <span><i style="box-shadow:inset 0 0 0 1px #5a5246"></i>${t('선택 업무', 'Optional')}</span>
       <span><i style="background:#3d3113;box-shadow:inset 0 0 0 1.5px #e2a934"></i>${t('변경', 'Change')}</span>
       <span><i style="background:#45251d;box-shadow:inset 0 0 0 1.5px #e08468"></i>${t('문제', 'Issue')}</span></span>` : '';
-  $('#tabs').innerHTML = `<div class="seg" role="tablist"><button type="button" role="tab" aria-pressed="${U.view === 'board'}" data-view="board">${t('스프린트 보드', 'Sprint board')}</button><button type="button" role="tab" aria-pressed="${U.view === 'talk'}" data-view="talk">${t('토론', 'Talk')}</button></div><span class="sp"></span>${live}${legend}`;
+  $('#tabs').innerHTML = `<div class="seg" role="tablist"><button type="button" role="tab" aria-pressed="${U.view === 'board'}" data-view="board">${t('스프린트 보드', 'Sprint board')}</button><button type="button" role="tab" aria-pressed="${U.view === 'talk'}" data-view="talk">${t('토론', 'Talk')}</button></div><span class="sp"></span>${live}${legend}<button type="button" class="btn" data-card="${(U.side && U.side.kind === 'card' && U.side.who) || people()[0]}" style="height:32px;font-size:13px">${t('위임카드', 'Delegation cards')}</button>`;
 }
 function drawPane() {
   if (U.view === 'talk') return drawScene();
@@ -684,7 +779,7 @@ function boardHTML(view, opts) {
   const rkBody = mine.length
     ? `<span class="rk" style="left:${NAMEW + 3}px;top:0;height:${ROWH}px">${ICON.check}${opts.preview ? t('배정 미리보기', 'Preview') : t('배정됨', 'Assigned')} · ${esc(mine.map(([p, k]) => t(`${P(p).name} 반나절 ${k}개`, `${P(p).name} ${k} half-days`)).join(' · '))}</span>`
     : `<div class="bar need" style="left:${geo.x(Math.max(ti, di - 2)) + 3}px;top:${geo.pad}px;width:${geo.w(di - Math.max(ti, di - 2) + 1) - 6}px;height:${BH}px"><b style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${rkCodes}</b><span style="font-size:12.5px;color:var(--muted)">${t(`담당자 없음 · 반나절 ${need}개 필요`, `No owner · ${need} half-days needed`)}</span></div>`;
-  rows += `<div class="brow rank" style="height:${ROWH}px"><div class="who"><span class="nm"><b style="color:var(--honey)">${esc(issue().name)}</b><small>${t('새 필수 항목', 'New must-have')}</small></span></div>${rkBody}</div>`;
+  if (issueSet()) rows += `<div class="brow rank" style="height:${ROWH}px"><div class="who"><span class="nm"><b style="color:var(--honey)">${esc(issue().name)}</b><small>${t('새 필수 항목', 'New must-have')}</small></span></div>${rkBody}</div>`;
   for (const p of people()) {
     const lane = view.lanes[p];
     const free = lane.filter((c, i) => i >= ti && i <= di && !c.task && c.state === 'free').length;
@@ -706,7 +801,7 @@ function goalRow() {
   const cur = current();
   const state = assigned ? t('반영됨', 'applied') : cur ? t('미리보기 중', 'previewing') : t('반영 전', 'pending');
   return `<div class="goal"><span class="lb">${t('스프린트 목표', 'Sprint goal')}</span><span class="field"><span>${esc(S.sprint.goal)}</span><small>${t('스프린트 설정', 'Sprint settings')}</small></span>
-    <span class="prop${assigned ? ' done' : ''}">${HEX(12, 14)}+ ${esc(issue().name)}<small>#${esc((S.scenario.request || {}).issue || '')} · ${state}</small></span></div>`;
+    ${!issueSet() ? '' : `<span class="prop${assigned ? ' done' : ''}">${HEX(12, 14)}+ ${esc(issue().name)}<small>#${esc((S.scenario.request || {}).issue || '')} · ${state}</small></span>`}</div>`;
 }
 function optHTML(d, o, k, on) {
   const rows = d.group === 'test'
@@ -732,11 +827,13 @@ function boardPane() {
   const assigned = Object.values(S.lanes).some(l => l.some(c => c.task === issue().task));
   const ev = S.event && S.event.decision && !S.event.choice;
   let top = '', below = '';
-  if (!assigned && !S.talk && !U.live) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t(`${issue().name}을 맡을 사람과 일정이 아직 없어요. 토론을 시작하면 나온 제안을 보드에서 미리 볼 수 있어요.`, `Nobody owns the ${issue().name.toLowerCase()} yet. Start a talk to preview its proposals here.`)}</span></div>`;
+  if (!issueSet()) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t('먼저 채널에 이슈를 자유롭게 쓰거나 예시 이슈를 골라 주세요. 그 일을 넣을 자리를 이 보드에서 찾아요.', 'First write the issue in the channel or pick the example. Its slots are found on this board.')}</span></div>`;
+  else if (!assigned && !S.talk && !U.live) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t(`${issue().name}을 맡을 사람과 일정이 아직 없어요. 토론을 시작하면 나온 제안을 보드에서 미리 볼 수 있어요.`, `Nobody owns the ${issue().name.toLowerCase()} yet. Start a talk to preview its proposals here.`)}</span></div>`;
   if (U.live) top = `<div class="notice">${HEX(16, 18)}<span style="flex:1">${t('토론이 진행 중이에요. 제안이 나오면 여기서 비교해요.', 'The talk is running. Proposals will show up here.')}</span><button type="button" class="btn" data-view="talk">${t('토론 보기', 'Watch the talk')}</button></div>`;
   if (ev) top = `<div class="notice bad">${HEX(16, 18)}<span style="flex:1">${esc(S.event.decision.question)}</span></div>`;
-  if (S.phase === 'done' && !S.event && !U.live) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${t('계획을 확정했어요. 다음은 목요일 아침, 시간을 넘겨 사건에 대응해 봐요.', 'Plan decided. Next, move to Thursday morning and handle what comes up.')}</span><button type="button" class="btn" data-event style="border-style:dashed">${esc(label(S.scenario.event ? S.scenario.event.slot : S.today))}${t('으로', '')} ▸</button></div>`;
-  if (resolved() && !U.closed) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${S.event.decision ? esc(S.event.outcome || '') : t('목 오전 사건을 보드에 반영했어요. 랭킹 계획은 그대로예요.', 'The incident is on the board. The leaderboard plan holds.')}</span><button type="button" class="btn hy" data-close-out>${t('팀에 알리고 마치기', 'Tell the team and finish')}</button></div>`;
+  if (S.phase === 'done' && !S.event && !U.live && noEvent()) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${t('계획을 확정했어요. 바뀐 일정을 팀에 알리면 끝나요.', 'Plan decided. Tell the team to finish.')}</span><button type="button" class="btn hy" data-close-out>${t('팀에 알리고 마치기', 'Tell the team and finish')}</button></div>`;
+  else if (S.phase === 'done' && !S.event && !U.live) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${t('계획을 확정했어요. 다음은 목요일 아침, 시간을 넘겨 사건에 대응해 봐요.', 'Plan decided. Next, move to Thursday morning and handle what comes up.')}</span><button type="button" class="btn" data-event style="border-style:dashed">${esc(label(S.scenario.event ? S.scenario.event.slot : S.today))}${t('으로', '')} ▸</button></div>`;
+  if (resolved() && !U.closed) top = `<div class="notice ok">${ICON.check}<span style="flex:1">${S.event.decision ? esc(S.event.outcome || '') : t(`${label(S.scenario.event ? S.scenario.event.slot : S.today)} 사건을 보드에 반영했어요. ${issue().name} 계획은 그대로예요.`, `The incident is on the board. The ${issue().name.toLowerCase()} plan holds.`)}</span><button type="button" class="btn hy" data-close-out>${t('팀에 알리고 마치기', 'Tell the team and finish')}</button></div>`;
   if (U.closed) top = `<div class="notice end">${ICON.check.replace('#e2a934', '#1a1814')}<span style="flex:1">${t(`끝 · ${label(S.scenario.deadline)} 빌드까지 ${issue().name}을 넣은 계획이 확정됐어요.`, `Done · the plan with the ${issue().name.toLowerCase()} is set through the ${label(S.scenario.deadline)} build.`)}</span><button type="button" class="btn" data-reset>${t('처음부터 다시', 'Start over')}</button></div>`;
   if (assigned && S.effects) below = effectsHTML();
   return `${goalRow()}${top}${boardHTML(preview(null), {rowh: assigned ? 72 : 84})}${below}`;
@@ -921,6 +1018,13 @@ function drawScene() {
     return;
   }
   /* 토론 전: 빈 테이블에서 참여자와 조건을 고른다 */
+  if (!issueSet()) {
+    const k0 = `noissue:${S.lang}`;
+    if (Scene.key === k0) return Scene.fit();
+    Scene.build(k0, people(), `<span>${t('이슈가 아직 없어요', 'No issue yet')}</span>`);
+    Scene.stage.insertAdjacentHTML('beforeend', `<div class="s-center"><p>${t('먼저 채널에 이슈를 쓰거나 예시 이슈를 골라 주세요. 그 이슈로 토론을 열어요.', 'First write an issue in the channel or pick the example. The talk opens on that issue.')}</p></div>`);
+    return;
+  }
   const key = `setup:${S.lang}:${U.inv.join(',')}:${JSON.stringify(U.st)}`;
   if (Scene.key === key) return Scene.fit();
   Scene.build(key, people(), `<span>${t('토론 준비 · 자리를 눌러 참여자를 고르세요', 'Set up · click a seat to invite')}</span>`);
@@ -936,7 +1040,7 @@ function drawScene() {
   Scene.stage.insertAdjacentHTML('beforeend', `<div class="s-center">
       <div class="conds"><span class="cond">${t('자동 진행 시간', 'Unattended time')} ${seg('wait', t('사용', 'Use'), t('비움', 'Keep free'))}</span><span class="cond">${t('범위', 'Scope')} ${seg('reduce', t('줄여도 됨', 'May reduce'), t('유지', 'Keep'))}</span></div>
       ${(U.st.must || []).length ? `<span class="chips">${U.st.must.map(m => `<span class="chip">${esc(P(m).name)} ${t('꼭 포함', 'must join')}</span>`).join('')}</span>` : ''}
-      <p>${t('조건은 채널에 말로 바꿀 수도 있어요.', 'You can also change conditions by messaging the channel.')}</p>
+      <p>${t('조건은 채널에 말로 바꿀 수도 있어요. 각자의 위임카드 범위 안에서만 제안이 나와요.', 'You can also change conditions by messaging the channel. Proposals stay inside each person\'s delegation card.')} <button type="button" class="btn" data-card="${people()[0]}" style="height:28px;font-size:12.5px">${t('위임카드 보기', 'See cards')}</button></p>
       <button type="button" class="btn hy lg" data-run ${U.inv.length ? '' : 'disabled'}>${t(`토론 시작 · ${U.inv.length}명`, `Start talk · ${U.inv.length}`)}</button></div>`);
 }
 /* ---------- 실시간 토론 ---------- */
@@ -983,14 +1087,32 @@ function endLive() {
   render();
 }
 
+/* ---------- 위임카드 ---------- */
+async function cardCall(path, method, body) {
+  if (U.live) return;
+  try {
+    const r = await fetch('/goal/' + path, {method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || r.statusText);
+    S = j;
+    if (!(S.talk || U.live)) U.inv = people().filter(p => recOf(p).on);       // 카드가 바뀌면 추천 참여자도 다시
+    Scene.key = null;
+  } catch (e) { U.err = e.message; }
+  render();
+}
+const saveCard = (p, patch) => cardCall(`cards/${p}`, 'PUT', patch);
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.cardnote) saveCard(e.target.dataset.cardnote, {note: e.target.value}); });
+
 /* ---------- 말로 조건 바꾸기 ---------- */
 async function say(text) {
   text = (text || '').trim();
   if (!text || U.live || U.busy || S.event) return;
+  if (!issueSet()) return sendIssue(text);
   if (text === t('조건 바꿔서 다시 토론', 'Change conditions and retry')) { startSetup(); return; }
   U.busy = true;
   try {
     const r = await api('tune', {text, invited: U.inv, settings: U.st});
+    if (!(r.changes || []).length && !(S.attempts || []).length) { U.busy = false; return sendIssue(text); }   // 토론 전, 조건이 아닌 말은 새 이슈로 받는다
     U.inv = r.invited; U.st = r.settings;
     U.tunes.push({text, reply: r.reply, at: (S.attempts || []).length});
   } catch (e) { U.err = e.message; }
@@ -998,7 +1120,7 @@ async function say(text) {
   startSetup();
 }
 function startSetup() {
-  if (U.live || S.event) return;
+  if (U.live || S.event || !issueSet()) return;
   if (!U.inv) U.inv = people().filter(p => recOf(p).on);
   U.setup = true; U.view = 'talk'; U.thread = null; Scene.key = null;
   render();
@@ -1011,11 +1133,14 @@ document.addEventListener('click', e => {
   const d = b.dataset;
   if (d.lang) return load('?lang=' + d.lang).catch(err => { U.err = err.message; render(); });
   if ('closeOut' in d) { U.closed = true; U.thread = null; return render(); }
-  if ('reset' in d) { Object.assign(U, {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, err: null}); U.seen = new Set(); Scene.key = null; return api('reset', {}).then(() => load()); }
+  if ('preset' in d) return sendIssue('', true);
+  if (d.force !== undefined) { const x = U.issueTries[Number(d.force)]; if (x) { U.issueTries.splice(Number(d.force), 1); return sendIssue(x.text, false, true); } return; }
+  if (d.fill) { const i = $('#issuein') || $('#sayin'); if (i) { i.value = d.fill; U.issueDraft = d.fill; i.focus(); } return; }
+  if ('reset' in d || 'reissue' in d) { U.issueTries = []; U.issueWait = null; U.issueDraft = 'reissue' in d ? ((S.scenario.request || {}).from_pm ? S.scenario.request.text : '') : ''; Object.assign(U, {closed: false, view: 'board', inv: null, st: null, setup: false, thread: null, tunes: [], live: null, pick: {}, side: null, err: null}); U.seen = new Set(); Scene.key = null; return api('reset', {}).then(() => load()); }
   if (d.view) { U.view = d.view; if (d.view === 'board' && U.thread === 'live' && !U.live) U.thread = null; return render(); }
   if ('setup' in d) return startSetup();
   if ('again' in d) return startSetup();
-  if ('run' in d) return runTalk('talk');
+  if ('run' in d) { if (!issueSet()) { U.view = 'board'; return render(); } return runTalk('talk'); }
   if ('evtalk' in d) return runTalk('event');
   if ('event' in d) return act('event', {}, () => { U.thread = null; U.view = 'board'; });
   if (d.inv) { U.inv = U.inv.includes(d.inv) ? U.inv.filter(x => x !== d.inv) : people().filter(p => p === d.inv || U.inv.includes(p)); Scene.key = null; return render(); }
@@ -1026,6 +1151,10 @@ document.addEventListener('click', e => {
   if (d.thread !== undefined) { U.thread = d.thread === '' ? null : (d.thread === 'live' || d.thread === 'event') ? d.thread : Number(d.thread); if (U.thread !== null && !U.live && d.thread !== 'live') { U.setup = false; } return drawChan(); }
   if ('close' in d) { U.side = null; return drawSide(); }
   if (d.doc) { U.side = {kind: 'doc', task: d.doc}; return drawSide(); }
+  if (d.card) { U.side = {kind: 'card', who: d.card}; return drawSide(); }
+  if (d.cardset) { const [p, k, v] = d.cardset.split('|'); return saveCard(p, {[k]: k === 'max_slots' ? Number(v) : v === '1'}); }
+  if (d.cardslot) { const [p, sl] = d.cardslot.split('|'), b = (S.cards[p].blocked || []); return saveCard(p, {blocked: b.includes(sl) ? b.filter(x => x !== sl) : b.concat(sl)}); }
+  if (d.cardreset) return cardCall(`cards/${d.cardreset}/reset`, 'POST');
   if (d.prof) { U.side = {kind: 'profile', who: d.prof}; return drawSide(); }
   if (d.file) { U.side = {kind: 'file', name: d.file}; return drawSide(); }
   if (d.ck) { U.side = d.ck === 'profile' ? {kind: 'profile', who: d.cw} : {kind: 'doc', task: d.ct}; return drawSide(); }
@@ -1042,7 +1171,17 @@ document.addEventListener('click', e => {
   if (U.view !== 'talk') { U.view = 'talk'; drawTabs(); drawPane(); }
   setTimeout(() => Scene.focus(m), 60);
 });
+document.addEventListener('input', e => { if (e.target.id === 'issuein') U.issueDraft = e.target.value; });
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'issuein' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
+});
 document.addEventListener('submit', e => {
+  if (e.target.id === 'issueform') {
+    e.preventDefault();
+    const v = ($('#issuein').value || '').trim();
+    if (v) { U.issueDraft = ''; sendIssue(v); }
+    return;
+  }
   if (e.target.id !== 'say') return;
   e.preventDefault();
   const v = $('#sayin').value; $('#sayin').value = '';

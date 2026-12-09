@@ -31,6 +31,14 @@ tasks:
   stage_test: {code: QA-1, name: 스테이지 테스트, owner: zoe, kind: must, note: '', result: test, todos: {스테이지 1: 1, 스테이지 2: 1, 스테이지 3: 1, 재확인: 0}}
   autotest: {code: QA-2, name: 자동 테스트, owner: zoe, kind: must, note: '목 오전에 사람 없이 돈다. 결과는 다음 반나절에 나온다', result: test, todos: {저장: 0, 스테이지: 0, 보스전: 0}}
   integ: {code: QA-3, name: 통합 테스트, owner: zoe, kind: must, note: '', result: test, todos: {처음 실행: 1, 이어 하기: 1, 보스전: 1, 빌드 확인: 0}}
+# 위임카드 처음 값: 각자 자기 에이전트가 새 일을 두고 어디까지 대신 약속해도 되는지 (화면에서 바꿀 수 있고 '기본값으로' 누르면 이 값)
+# take_new 새 일 맡기 · use_wait 자동 진행 시간 쓰기 · defer_optional 선택 업무 미루기 · max_slots 새 일에 쓸 반나절 칸 · blocked 안 되는 칸 · note 에이전트에게 남기는 말
+cards:
+  mia: {take_new: true, use_wait: true, defer_optional: true, max_slots: 2, blocked: [], note: 렌더가 도는 동안엔 결과를 봐야 해서 가벼운 일만 받을 수 있어요.}
+  leo: {take_new: true, use_wait: false, defer_optional: true, max_slots: 1, blocked: [], note: 금 정오 빌드 마감 전이라 목 오후부터는 빌드 준비로 바빠요.}
+  sam: {take_new: true, use_wait: true, defer_optional: true, max_slots: 3, blocked: [], note: 목 오전 배포 자동 확인에서 문제가 나면 그쪽이 먼저예요.}
+  ben: {take_new: true, use_wait: true, defer_optional: true, max_slots: 3, blocked: [], note: 메뉴 화면은 미뤄도 돼요. 설정 메뉴부터 미뤄 주세요.}
+  zoe: {take_new: true, use_wait: false, defer_optional: false, max_slots: 1, blocked: [], note: 통합 테스트는 줄이기 어려워요. 자동 테스트가 도는 동안은 결과를 봐야 해요.}
 # 이슈: 새로 필수가 된 업무. 아직 누구의 칸에도 없다.
 issue:
   text: 퍼블리셔 요청으로 랭킹이 선택에서 필수로 바뀌었다. 금요일 정오 빌드에 넣어야 한다.
@@ -222,3 +230,8 @@ en:
   통합 테스트의 반나절: half a day of the integration test
   배포 대응: Deploy fix
   목 오전 · 서버 배포 자동 확인에서 오류가 나왔어요. Sam은 오전 내내 대응해야 해요.: Thu AM · The server deploy auto-check failed. Sam has to fix it all morning.
+  렌더가 도는 동안엔 결과를 봐야 해서 가벼운 일만 받을 수 있어요.: While the render runs I have to watch the output, so I can only take light work.
+  금 정오 빌드 마감 전이라 목 오후부터는 빌드 준비로 바빠요.: The Fri noon build freeze is close, so from Thu PM I'm busy preparing the build.
+  목 오전 배포 자동 확인에서 문제가 나면 그쪽이 먼저예요.: If the Thu AM deploy auto-check fails, that comes first.
+  메뉴 화면은 미뤄도 돼요. 설정 메뉴부터 미뤄 주세요.: Menu screens can slip. Push the settings menu first.
+  통합 테스트는 줄이기 어려워요. 자동 테스트가 도는 동안은 결과를 봐야 해요.: The integration test is hard to cut. While the auto tests run I have to watch the results.

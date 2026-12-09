@@ -9,6 +9,7 @@ from itertools import combinations, product
 from pathlib import Path
 
 from ..store import load_yaml
+from . import cards as cards_mod
 
 SEED = Path(__file__).resolve().parents[2] / 'seed'
 
@@ -37,17 +38,22 @@ def _idx(sc, slot):
 
 def candidates(sc, pid, allow_wait=True):
     out = []
+    card = cards_mod.of(sc, pid)                                            # 그 사람의 위임카드가 허락한 칸만
+    if not card['take_new'] or card['max_slots'] <= 0:
+        return out
     start = _idx(sc, sc.get('sprint', {}).get('today', sc['slots'][0]))      # 지난 칸은 쓸 수 없다
     for i, (tid, state) in enumerate(sc['lanes'][pid][:_idx(sc, sc['deadline']) + 1]):
         if i < start:
             continue
         slot = sc['slots'][i]
+        if slot in card['blocked']:
+            continue
         if state == 'free':
             out.append(dict(id=f'{pid}:{slot}', slot=slot, type='free'))
         elif state == 'wait':
-            if allow_wait:
+            if allow_wait and card['use_wait']:
                 out.append(dict(id=f'{pid}:{slot}', slot=slot, type='wait', task=tid, note=sc['tasks'][tid]['note']))
-        elif sc['tasks'][tid]['kind'] == 'optional':
+        elif sc['tasks'][tid]['kind'] == 'optional' and card['defer_optional']:
             out.append(dict(id=f'{pid}:{slot}', slot=slot, type='optional', task=tid))
     return out
 
@@ -93,6 +99,8 @@ def _enumerate(sc, invited, concerns, defer_order, reduced, allow_wait=True):
         used = [(who, s) for _, who, slots in combo for s in slots]
         if len(set(used)) != len(used):
             continue                                   # 같은 사람의 같은 칸을 두 번 쓸 수 없다
+        if any(sum(1 for w, _ in used if w == p) > cards_mod.of(sc, p)['max_slots'] for p in {w for w, _ in used}):
+            continue                                   # 위임카드: 새 일에 쓸 수 있는 칸 수
         end = {t['id']: max(_idx(sc, s) for s in slots) for t, _, slots in combo}
         if any(t.get('finishes_after') and end[t['id']] <= end[t['finishes_after']] for t, _, _ in combo):
             continue                                   # 연결: 마지막 칸은 선행 할 일이 끝난 뒤
@@ -222,6 +230,22 @@ def check_option(sc, opt):
                 elif tid not in deferred_tasks:
                     problems.append(f"{a['who']}의 {s}는 선택 업무({tid}) 칸인데 밀리는 할 일이 없음")
             end[a['todo']] = max(end.get(a['todo'], -1), i)
+    for who in {a['who'] for a in opt['assign']}:      # 위임카드
+        c, n = cards_mod.of(sc, who), sum(len(a['slots']) for a in opt['assign'] if a['who'] == who)
+        if not c['take_new']:
+            problems.append(f"{who}의 위임카드: 새 일을 맡지 않음")
+        if n > c['max_slots']:
+            problems.append(f"{who}의 위임카드: 새 일 {n}칸 > {c['max_slots']}칸")
+        for a in opt['assign']:
+            if a['who'] == who:
+                for s in a['slots']:
+                    tid0, st0 = sc['lanes'][who][_idx(sc, s)]
+                    if s in c['blocked']:
+                        problems.append(f"{who}의 위임카드: {s} 안 됨")
+                    if st0 == 'wait' and not c['use_wait']:
+                        problems.append(f"{who}의 위임카드: 대기 칸 {s} 안 씀")
+                    if st0 == 'work' and tid0 and sc['tasks'][tid0]['kind'] == 'optional' and not c['defer_optional']:
+                        problems.append(f"{who}의 위임카드: 선택 업무 칸 {s} 안 내줌")
     for tid, t in need.items():
         if tid not in seen:
             problems.append(f'{tid} 배정 없음')

@@ -1,0 +1,24 @@
+# 목표 변경 페이지(이슈 자유 입력 · 위임카드) 시험용 서비스.
+# 기존 프로토타입(render.yaml, main 브랜치, planbee-o9nt.onrender.com)과 따로 뜬다:
+#   - 서비스 이름이 달라 주소가 다르다 (planbee-goal-xxxx.onrender.com)
+#   - 이 브랜치만 따른다. main 에 push 해도, 이 브랜치에 push 해도 서로 다시 배포되지 않는다.
+# Render 대시보드: New → Blueprint → 이 저장소 → Blueprint Path 에 render.goal.yaml
+# (또는 New → Web Service 로 같은 값을 손으로 넣어도 된다.)
+services:
+  - type: web
+    name: planbee-goal
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feature/goal-free-issue
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PLANBEE_LLM
+        value: live
+      - key: PLANBEE_BASIC_AUTH_USER
+        value: planbee
+      - key: PLANBEE_BASIC_AUTH_PASSWORD
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
