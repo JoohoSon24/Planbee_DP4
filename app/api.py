@@ -870,6 +870,8 @@ async def revalidate_front(request: Request, call_next):
 
 from .goal.api import router as goal_router
 app.include_router(goal_router)
+from .goal.api_v2 import router as goal2_router      # 목표 변경 v2: front/goal_v2.html (이슈 자유 입력 · 위임카드)
+app.include_router(goal2_router)
 app.mount('/front', StaticFiles(directory=store.ROOT / 'front'), name='front')
 
 # web/index.html 을 같은 주소에서 내보낸다. API 경로를 모두 등록한 뒤에 붙여야 가리지 않는다.

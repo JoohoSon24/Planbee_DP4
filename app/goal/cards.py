@@ -19,7 +19,7 @@ BASE = dict(take_new=True, use_wait=True, defer_optional=True, max_slots=3, bloc
 def defaults(sc):
     out = {}
     for p in sc['people']:
-        c = dict(deepcopy(BASE), **deepcopy((sc.get('cards') or {}).get(p, {})))
+        c = dict(deepcopy(BASE), **deepcopy((sc.get('card_defaults') or {}).get(p, {})))
         out[p] = clean(sc, c)
     return out
 
@@ -45,8 +45,13 @@ def clean(sc, c, base=None):
     return out
 
 
+OPEN = dict(take_new=True, use_wait=True, defer_optional=True, max_slots=99, blocked=[], note='')    # 카드가 없는 흐름(기존 /goal): 제한 없음
+
+
 def of(sc, p):
-    return (sc.get('cards') or {}).get(p) or BASE
+    if 'cards' not in sc:
+        return OPEN
+    return sc['cards'].get(p) or BASE
 
 
 def summary(sc, p):

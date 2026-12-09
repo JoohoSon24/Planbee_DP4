@@ -28,6 +28,7 @@ def load(name='goal_rank', lang='ko'):
             return x
         sc = tx(sc)
     sc['lang'] = 'en' if lang == 'en' else 'ko'
+    sc['card_defaults'] = sc.pop('cards', {})      # 위임카드 처음 값. 적용은 v2가 sc['cards']를 넣을 때만 (기존 /goal 은 카드 없음)
     sc['lanes'] = {p: [tuple(x) for x in lane] for p, lane in sc['lanes'].items()}
     return sc
 

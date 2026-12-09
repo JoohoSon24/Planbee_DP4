@@ -8,37 +8,16 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from . import cards as cards_mod, issue as issue_mod, planner, proxies
+from . import planner, proxies
 
 router = APIRouter(prefix='/goal', tags=['goal'])
 _lock = threading.Lock()
 MAX_TRIES = 6
-_state = dict(phase='issue', talk=None, choices={}, event=None, lang='ko', attempts=[], cur=None, issue=None)   # issue → talk → decide → done → event → done
-# issue: None = 아직 안 정함 · 'preset' = 시나리오의 예시 이슈 · dict = PM이 쓴 이슈를 해석한 것 (issue.py)
-
-
-def _cards():
-    if _state.get('cards') is None:                       # 처음 값: 시나리오의 cards:
-        _state['cards'] = cards_mod.defaults(planner.load())
-    return _state['cards']
+_state = dict(phase='issue', talk=None, choices={}, event=None, lang='ko', attempts=[], cur=None)   # issue → talk → decide → done → event → done
 
 
 def _sc():
-    sc = planner.load(lang=_state['lang'])
-    sc = issue_mod.apply(sc, _state['issue']) if isinstance(_state['issue'], dict) else sc
-    sc['cards'] = deepcopy(_cards())
-    if sc['lang'] != 'ko':                                  # 기본 메모는 그 언어로 (직접 쓴 메모는 그대로)
-        ko, here = cards_mod.defaults(planner.load()), cards_mod.defaults(planner.load(lang=sc['lang']))
-        for p, c in sc['cards'].items():
-            if c['note'] == ko[p]['note']:
-                c['note'] = here[p]['note']
-    return sc
-
-
-class Issue(BaseModel):
-    text: str | None = None
-    preset: bool = False
-    force: bool = False          # 되물은 뒤 PM이 '그래도 새 일로 넣기'를 누름
+    return planner.load(lang=_state['lang'])
 
 
 class Start(BaseModel):
@@ -50,15 +29,6 @@ class Tune(BaseModel):
     text: str
     invited: list[str] | None = None
     settings: dict | None = None
-
-
-class Card(BaseModel):
-    take_new: bool | None = None
-    use_wait: bool | None = None
-    defer_optional: bool | None = None
-    max_slots: int | None = None
-    blocked: list[str] | None = None
-    note: str | None = None
 
 
 class Decide(BaseModel):
@@ -93,7 +63,7 @@ def _event_decision(sc, rank, invited, order, settings=None):
     sc2 = _event_sc(sc)
     st = dict(planner.settings_of(settings), must=[], reduce=False)
     opts, info = planner.build_options(sc2, invited, None, order, st)
-    if info['level'] == 'full' and sc['issue']['task'].get('reduce'):   # 범위를 줄이고 지금 사람들로만 하는 답도 같이 보여 준다
+    if info['level'] == 'full':                     # 범위를 줄이고 지금 사람들로만 하는 답도 같이 보여 준다
         red = [r for r in planner._enumerate(sc2, invited, None, order, True, st['wait']) if r['cost'] == (0, 0)]
         if red:
             r = min(red, key=lambda r: _key(sc2, r))
@@ -162,7 +132,7 @@ def view(sc=None):
         base = {p: [dict(task=t, state=st, changed=False, slot=sc['slots'][i], name=T[t]['name'] if t in T else None) for i, (t, st) in enumerate(lane)] for p, lane in _event_sc(_sc()).get('lanes').items()} if E.get('decision') else None
         if base:
             base[ev['who']][planner._idx(sc, ev['slot'])].update(event=True, name=ev['label'])
-        outcome = (k(f"{issue['name']} 계획 유지 · {ev['label']}과 충돌 없음", f"{issue['name']} plan holds · no clash with the {ev['label'].lower()}") if not E.get('decision') else
+        outcome = (k('랭킹 계획 유지 · 배포 대응과 충돌 없음', 'Leaderboard plan holds · no clash with the fix') if not E.get('decision') else
                    None if not E.get('choice') else
                    k('예비 합의안으로 진행', 'Going with the agreed backup') if next(o for o in E['decision']['options'] if o['id'] == E['choice']).get('recommended') else
                    k('재조정안으로 진행', 'Going with the replanned answer'))
@@ -176,18 +146,10 @@ def view(sc=None):
                 row['items'].insert(0, note)
             else:
                 effects['people'].insert(0, dict(who=ev['who'], name=sc['people'][ev['who']]['name'], items=[note]))
-    spec = _state['issue']
-    preset = planner.load(lang=sc['lang'])
-    issue_state = dict(set=spec is not None, source=None if spec is None else 'preset' if spec == 'preset' else 'custom',
-                       spec={x: spec.get(x) for x in ('name', 'summary', 'text', 'by', 'understood', 'question')} if isinstance(spec, dict) else None,
-                       preset=dict(name=preset['issue']['task']['name'], text=preset['request']['text'], sender=preset['request']['sender']))
-    card_defaults = cards_mod.defaults(planner.load(lang=sc['lang']))       # sc['cards'] 도 같은 언어의 메모다
-    cards_view = {p: dict(c, summary=cards_mod.summary(sc, p), is_default={k: v for k, v in c.items()} == {k: v for k, v in card_defaults[p].items()},
-                          note_default=card_defaults[p]['note']) for p, c in sc['cards'].items()}
-    return dict(phase=_state['phase'], issue_state=issue_state, cards=cards_view, scenario=dict(id=sc['id'], title=sc['title'], slots=[dict(id=s, label=L[s]) for s in sc['slots']], deadline=sc['deadline'],
-                                                     people=sc['people'], issue=dict(text=sc['issue']['text'], task=issue['id'], name=issue['name'], code=issue.get('code'), todos=[dict(id=x['id'], name=x['name'], code=x.get('code'), slots=x['slots'], can_do=list(x['can_do']), finishes_after=x.get('finishes_after')) for x in issue['todos']], files=list(sc.get('files', {}).get(issue['id'], []))), request=sc.get('request'), event=dict(who=sc['event']['who'], slot=sc['event']['slot'], label=sc['event']['label']) if sc.get('event') else None),
+    return dict(phase=_state['phase'], scenario=dict(id=sc['id'], title=sc['title'], slots=[dict(id=s, label=L[s]) for s in sc['slots']], deadline=sc['deadline'],
+                                                     people=sc['people'], issue=dict(text=sc['issue']['text'], task=issue['id'], name=issue['name'], code=issue.get('code'), todos=[dict(id=x['id'], name=x['name'], code=x.get('code'), slots=x['slots']) for x in issue['todos']], files=list(sc.get('files', {}).get(issue['id'], []))), request=sc.get('request'), event=dict(who=sc['event']['who'], slot=sc['event']['slot'], label=sc['event']['label']) if sc.get('event') else None),
                 lanes=lanes, docs=docs, talk=talk, choices=choices, pending=pending, effects=effects, event=event, lang=sc['lang'], hive=_hive(sc, talk),
-                has_event=not isinstance(_state['issue'], dict), today=(ev['slot'] if E else sc['sprint']['today']), sprint=dict(sc['sprint'], must=sum(1 for t in T.values() if t['kind'] == 'must'), optional=[t['name'] for t in T.values() if t['kind'] == 'optional']),
+                today=(ev['slot'] if E else sc['sprint']['today']), sprint=dict(sc['sprint'], must=sum(1 for t in T.values() if t['kind'] == 'must'), optional=[t['name'] for t in T.values() if t['kind'] == 'optional']),
                 recommend=_recommend(sc), deps=_deps(sc), cur=_state['cur'],
                 attempts=[dict(i=i, invited=a['invited'], settings=a['settings'], thread=a['thread'], agreed=a.get('agreed', []), gap=a.get('gap', []),
                                answers=[o['title'] for d in a['decisions'] if d['group'] == 'rank' for o in d['options']], level=a['decisions'][0].get('level') if a['decisions'] else None) for i, a in enumerate(_state['attempts'])], impacted=sorted({c['task'] for p in sc['people'] for c in planner.candidates(sc, p) if c.get('task')} | {l['task'] for l in sc.get('links', {}).values()}))
@@ -201,9 +163,7 @@ def _recommend(sc):
     for p in sc['people']:
         can = [t['name'] for t in issue['todos'] if p in t['can_do']]
         link = sc.get('links', {}).get(p)
-        if can and not cards_mod.of(sc, p)['take_new']:
-            out.append(dict(who=p, on=False, kind='none', why=k('위임카드에서 새 일을 받지 않기로 했어요', 'Their card says no new work')))
-        elif can:
+        if can:
             c = planner.candidates(sc, p)
             n = {x: [y for y in c if y['type'] == x] for x in ('free', 'wait', 'optional')}
             bits = ([k(f"빈 칸 {len(n['free'])}", f"{len(n['free'])} free")] if n['free'] else []) + ([k(f"대기 칸 {len(n['wait'])}", f"{len(n['wait'])} unattended")] if n['wait'] else []) + \
@@ -272,8 +232,8 @@ def _effects(sc, chosen, lanes):
 def state(lang: str | None = None):
     with _lock:
         if lang in ('ko', 'en') and lang != _state['lang']:
-            if _state['talk'] or isinstance(_state['issue'], dict):
-                raise HTTPException(409, '토론을 시작하거나 이슈를 쓴 뒤에는 언어를 바꿀 수 없음')
+            if _state['talk']:
+                raise HTTPException(409, '토론을 시작한 뒤에는 언어를 바꿀 수 없음')
             _state['lang'] = lang
         return view()
 
@@ -309,73 +269,12 @@ def talk(body: Start):
     return _talk(body)
 
 
-@router.put('/cards/{pid}')
-def put_card(pid: str, body: Card):
-    """한 사람의 위임카드를 바꾼다. 다음 토론부터 적용된다 (지금 보이는 제안은 그대로)."""
-    with _lock:
-        if U_LIVE.get('on'):
-            raise HTTPException(409, '토론 중에는 카드를 바꿀 수 없음')
-        sc = _sc()
-        if pid not in sc['people']:
-            raise HTTPException(404, '없는 팀원')
-        _cards()[pid] = cards_mod.clean(sc, body.model_dump(exclude_none=True), base=_cards()[pid])
-        return view()
-
-
-@router.post('/cards/{pid}/reset')
-def reset_card(pid: str):
-    with _lock:
-        d = cards_mod.defaults(planner.load())
-        if pid not in d:
-            raise HTTPException(404, '없는 팀원')
-        _cards()[pid] = d[pid]
-        return view()
-
-
-@router.post('/cards/reset')
-def reset_cards():
-    with _lock:
-        _state['cards'] = cards_mod.defaults(planner.load())
-        return view()
-
-
-U_LIVE = dict(on=False)      # 토론 스트림이 도는 동안 카드 변경을 막는다
-
-
-@router.post('/issue')
-def set_issue(body: Issue):
-    """토론 전에 이슈를 정한다: 예시 이슈(preset) 또는 PM이 쓴 문장. 문장은 모델이 구조로 옮기고 코드가 검사한다."""
-    text = (body.text or '').strip()[:600]
-    if not body.preset and not text:
-        raise HTTPException(422, '이슈 문장이 비어 있음')
-    with _lock:
-        if _state['talk'] or _state['attempts']:
-            raise HTTPException(409, '토론을 시작한 뒤에는 이슈를 바꿀 수 없음. 처음부터 다시 시작하세요')
-        base = planner.load(lang=_state['lang'])
-    spec = 'preset' if body.preset else issue_mod.interpret(base, text, proxies.get_asker(), force=body.force)       # 모델 호출 동안 잠그지 않는다
-    print(f"[goal] issue: {'예시' if body.preset else repr(text[:80])} → " + ('preset' if spec == 'preset' else f"{spec.get('name')} · 새 일 {spec.get('understood')} · {spec.get('by')}"), flush=True)
-    with _lock:
-        if _state['talk'] or _state['attempts']:
-            raise HTTPException(409, '토론이 이미 시작됨')
-        if isinstance(spec, dict) and spec.get('understood') is False:      # 새 일이 아니면 정하지 않고 되묻는다
-            return dict(view(), issue_reply=dict(text=text, question=spec.get('question'), by=spec.get('by')))
-        _state.update(issue=spec, phase='issue', choices={}, event=None)
-        return view()
-
-
 def _talk(body, emit=None):
-    with _lock:
-        if _state['issue'] is None:
-            _state['issue'] = 'preset'          # 이슈를 고르지 않고 토론을 열면 예시 이슈로 한다
     sc = _sc()
     invited = [p for p in (body.invited or list(sc['people'])) if p in sc['people']]
     if not invited:
         raise HTTPException(422, '토론에 부를 사람이 없음')
-    U_LIVE['on'] = True
-    try:
-        result = proxies.discuss(sc, invited, settings=body.settings, emit=emit, asker=proxies.get_asker(live_feel=bool(emit)))       # 호출하는 동안 잠그지 않는다
-    finally:
-        U_LIVE['on'] = False
+    result = proxies.discuss(sc, invited, settings=body.settings, emit=emit, asker=proxies.get_asker(live_feel=bool(emit)))       # 호출하는 동안 잠그지 않는다
     with _lock:
         _state['attempts'] = (_state['attempts'] + [result])[-MAX_TRIES:]
         _state.update(phase='decide' if any(d['options'] for d in result['decisions']) else 'talk', talk=result, cur=len(_state['attempts']) - 1, choices={}, event=None)
@@ -404,8 +303,6 @@ def event():
     with _lock:
         if _state['phase'] != 'done' or _state['event']:
             raise HTTPException(409, '결정이 끝난 뒤에 한 번만 일어남')
-        if isinstance(_state['issue'], dict):
-            raise HTTPException(409, '직접 쓴 이슈에는 목 오전 사건 단계가 없음')
         sc = _sc()
         rank = _chosen(sc, _state['talk'], _state['choices'])['rank']
         d = _event_decision(sc, rank, _state['talk']['invited'], _state['talk'].get('order'), _state['talk'].get('settings'))
@@ -482,5 +379,5 @@ def decide(body: Decide):
 @router.post('/reset')
 def reset():
     with _lock:
-        _state.update(phase='issue', talk=None, choices={}, event=None, attempts=[], cur=None, issue=None)
+        _state.update(phase='issue', talk=None, choices={}, event=None, attempts=[], cur=None)
         return view()

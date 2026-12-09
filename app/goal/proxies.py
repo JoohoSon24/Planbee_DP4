@@ -405,9 +405,10 @@ def discuss(sc, invited, asker=None, settings=None, situation=None, emit=None):
     def base(p):
         week = [dict(slot=L[s], task=T[tid]['name'] if tid else None, state=state) for s, (tid, state) in zip(sc['slots'], sc['lanes'][p])]
         docs = [dict(name=t['name'], kind=t['kind'], note=t['note'], todos=list(t['todos'])) for t in T.values() if t['owner'] == p]
-        c = cards.of(sc, p)
-        return dict(me=p, me_name=P[p]['name'], lang=sc.get('lang', 'ko'), public=public, my_week=week, my_docs=docs,
-                    my_card=dict(rules=cards.summary(sc, p), note=c['note'] or None))
+        out = dict(me=p, me_name=P[p]['name'], lang=sc.get('lang', 'ko'), public=public, my_week=week, my_docs=docs)
+        if 'cards' in sc:                                   # 위임카드는 v2 흐름에만 있다
+            out['my_card'] = dict(rules=cards.summary(sc, p), note=cards.of(sc, p)['note'] or None)
+        return out
 
     def r1(p):
         link = sc.get('links', {}).get(p)

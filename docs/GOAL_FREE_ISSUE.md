@@ -2,7 +2,7 @@
 
 - 날짜: 2026-12-10
 - 브랜치: `feature/goal-free-issue` (main `609b67f`에서 분기, 아직 커밋 안 함)
-- 대상 페이지: `http://127.0.0.1:8000/front/goal.html`
+- 대상 페이지: **`/front/goal_v2.html`** (API `/goal2/*`). 기존 `/front/goal.html`(API `/goal/*`)은 main과 같은 원래 버전 그대로 (13절)
 
 ---
 
@@ -238,7 +238,32 @@ DPM5 커밋(`609b67f`, 12/8)에서 목표 변경 페이지(`front/goal.html`)와
   - 목표 변경 페이지의 상태(이슈·토론·위임카드)는 서버 메모리에 한 벌만 있다. 서버가 잠들거나 다시 배포되면 처음 값으로 돌아간다.
   - 같은 주소를 여러 사람이 동시에 쓰면 서로 덮어쓴다.
 
-## 13. 실행 방법
+## 13. v2로 분리: 기존 목표 변경 페이지는 그대로 두고 `/front/goal_v2.html`로 띄우기
+
+- **목적:** 지금 배포(main)에 새 버전을 같이 올리되, 기존 `/front/goal.html`은 원래대로 동작하게 한다.
+- **구조**
+
+  | | 기존 | v2 (이번 작업) |
+  |---|---|---|
+  | 화면 | `front/goal.html` (main과 바이트 단위로 같음) | `front/goal_v2.html` |
+  | API | `/goal/*` · `app/goal/api.py` (main과 같음) | `/goal2/*` · `app/goal/api_v2.py` |
+  | 상태 | 서버 메모리 한 벌 | **따로** 한 벌. v2에서 이슈를 써도 기존 페이지는 랭킹 그대로 |
+  | 이슈 | 랭킹 고정 | 자유 입력 + 예시 |
+  | 위임카드 | 없음 (제한 없음) | 있음 |
+
+- **공유 코드:** `planner.py`, `proxies.py`, `cards.py`, `issue.py`는 두 버전이 같이 쓴다.
+  - 기존 흐름에 영향이 없도록, 시나리오의 `cards:`는 `card_defaults`로 읽어 둔다.
+  - 실제 적용은 v2가 `sc['cards']`를 넣을 때만 한다. 카드가 없으면 `cards.of()`는 제한 없는 카드를 돌려준다.
+  - 에이전트 입력의 `my_card`도 v2에서만 들어간다.
+- **확인**
+  - 기존 테스트(`tests/test_goal_api.py`, main과 같음)가 그대로 통과한다. 전체 292개 통과, 38개 건너뜀.
+  - 브라우저(live)
+    - v2: 이슈 입력 → 토론 → 확정 → 끝 (목 오전 단계 없음)
+    - 기존 페이지: 랭킹 이슈, 제안 2개("Sam이 … 대기 시간부터 혼자 하기", "Ben에게 랭킹 화면 나누기"), 페이지 오류 없음
+    - v2를 쓰는 동안 기존 페이지 상태는 바뀌지 않음
+- **배포:** main에 병합하면 기존 주소(`planbee-o9nt.onrender.com`)에서 `/front/goal_v2.html`로 열린다. 이때 Render가 다시 배포하므로 그 서버의 메모리 상태와 디스크(DB·세션 로그)는 처음으로 돌아간다(Free 인스턴스). `render.goal.yaml`(별도 주소)은 필요할 때만 쓰면 된다.
+
+## 14. 실행 방법
 
 ```bash
 cd planbee-backend
@@ -246,4 +271,4 @@ cd planbee-backend
 # 또는 --llm mock : 낱말 해석 + 대본 발언 (키 없이)
 ```
 
-브라우저: `http://127.0.0.1:8000/front/goal.html`
+브라우저: `http://127.0.0.1:8000/front/goal_v2.html` (기존 버전: `/front/goal.html`)
